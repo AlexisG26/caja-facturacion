@@ -1,0 +1,307 @@
+// Caja y Facturación · API (Cloudflare Worker, módulo ES)
+const ROLES = ['dueno', 'vendedor'];
+const COLS = ['config', 'productos', 'vendedores', 'ventas', 'anulaciones', 'cierres', 'movs', 'clientes'];
+const OWNER_ONLY = new Set(['movs']);                              // solo el dueño lee y escribe
+const OWNER_WRITE = new Set(['config', 'productos', 'anulaciones']); // el vendedor solo lee
+const OWN_SUFFIX = new Set(['ventas', 'cierres']);                 // el vendedor escribe solo los suyos (id termina en _<suId>)
+const ID_RE = /^[\w.~:@+-]{1,200}$/;
+const MAX_DOC = 512 * 1024, MAX_FILE = 10 * 1024 * 1024;
+const TOKEN_TTL = 12 * 3600 * 1000, LOCK_MS = 15 * 60 * 1000, MAX_FAILS = 8, PBKDF2_ITER = 100000;
+
+const enc = new TextEncoder();
+const b64u = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (s) => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+const hex = (buf) => [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const rand = (n) => { const u = new Uint8Array(n); crypto.getRandomValues(u); return u; };
+function safeEq(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+
+async function hashPin(pin, saltHex) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const salt = new Uint8Array(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PBKDF2_ITER }, key, 256));
+}
+async function hmac(secret, data) {
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(await crypto.subtle.sign('HMAC', key, enc.encode(data)));
+}
+async function makeToken(env, u) {
+  const exp = Date.now() + TOKEN_TTL;
+  const p = b64u(enc.encode(JSON.stringify({ uid: u.id, nombre: u.nombre, rol: u.rol, exp })));
+  return { token: p + '.' + (await hmac(env.TOKEN_SECRET, p)), exp };
+}
+async function readToken(env, tok) {
+  if (!tok || tok.indexOf('.') < 1) return null;
+  const [p, s] = tok.split('.');
+  if (!safeEq(s || '', await hmac(env.TOKEN_SECRET, p))) return null;
+  let d; try { d = JSON.parse(new TextDecoder().decode(unb64u(p))); } catch { return null; }
+  if (!d.exp || d.exp < Date.now()) return null;
+  const u = await env.DB.prepare('SELECT id, nombre, rol, activo FROM users WHERE id = ?').bind(d.uid).first();
+  if (!u || !u.activo) return null;
+  return u;
+}
+
+class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
+
+function corsHeaders(env, req) {
+  const origin = req.headers.get('Origin');
+  const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-File-Name, X-Setup-Key',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+const ipOf = (req) => req.headers.get('CF-Connecting-IP') || req.headers.get('X-Forwarded-For') || 'local';
+
+async function log(env, req, u, accion, col = null, docId = null, detalle = null) {
+  try {
+    await env.DB.prepare('INSERT INTO logs (at, user_id, user_nombre, accion, col, doc_id, detalle, ip) VALUES (?,?,?,?,?,?,?,?)')
+      .bind(Date.now(), u ? u.id : null, u ? u.nombre : null, String(accion).slice(0, 80), col, docId, detalle ? String(detalle).slice(0, 500) : null, ipOf(req)).run();
+  } catch (e) { console.error('log', e); }
+}
+async function body(req) { try { return await req.json(); } catch { throw new HttpError(400, 'El cuerpo de la petición no es válido.'); } }
+
+function summary(col, data) {
+  if (!data || typeof data !== 'object') return '';
+  if (col === 'ventas' && Array.isArray(data.items)) { const s = data.items[data.items.length - 1]; return s ? `${data.items.length} facturas; última ${s.num || ''} L ${s.total ?? ''}` : '0 facturas'; }
+  if (col === 'productos') return `${data.n ?? ''} · L ${data.p ?? ''}`;
+  if (col === 'movs') return `${data.tipo ?? ''} ${data.q ?? ''} ${data.pn ?? ''}`;
+  if (col === 'anulaciones') return `${data.num ?? ''} · ${data.mot ?? ''}`;
+  if (col === 'cierres') return `contado ${data.cont ?? ''} · dif ${data.dif ?? ''}`;
+  return (data.n || data.nombre || '').toString().slice(0, 80);
+}
+
+function canRead(u, col) { return u.rol === 'dueno' || !OWNER_ONLY.has(col); }
+async function checkWrite(env, u, col, id, data) {
+  if (u.rol === 'dueno') return;
+  if (OWNER_ONLY.has(col) || OWNER_WRITE.has(col)) throw new HttpError(403, 'Solo el dueño puede modificar esto.');
+  if (OWN_SUFFIX.has(col) && !id.endsWith('_' + u.id)) throw new HttpError(403, 'Solo puedes guardar tus propios registros.');
+  if (col === 'vendedores') {
+    if (id !== u.id) throw new HttpError(403, 'Solo puedes actualizar tu propia caja.');
+    const row = await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind(col, id).first();
+    if (!row) throw new HttpError(403, 'Tu caja no está configurada. Pide al dueño que la cree.');
+    const old = JSON.parse(row.data); const a = { ...old }, b = { ...data }; delete a.sig; delete b.sig;
+    if (JSON.stringify(Object.keys(a).sort().map((k) => [k, a[k]])) !== JSON.stringify(Object.keys(b).sort().map((k) => [k, b[k]])) || !(Number(data.sig) >= Number(old.sig || 1)))
+      throw new HttpError(403, 'Solo el dueño puede cambiar los datos de la caja.');
+  }
+}
+
+async function route(req, env) {
+  const url = new URL(req.url);
+  const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
+  if (parts[0] !== 'api') throw new HttpError(404, 'Ruta no encontrada.');
+  const m = req.method, seg = parts.slice(1);
+
+  if (seg[0] === 'health' && m === 'GET') {
+    let db = 'ok'; try { await env.DB.prepare('SELECT 1').first(); } catch (e) { console.error(e); db = 'error'; }
+    return json({ ok: db === 'ok', servicio: 'caja-facturacion-api', db, hora: Date.now() });
+  }
+
+  if (seg[0] === 'setup' && m === 'POST') {
+    const key = req.headers.get('X-Setup-Key') || '';
+    if (!env.SETUP_KEY || !safeEq(key, env.SETUP_KEY)) throw new HttpError(403, 'Clave de configuración incorrecta.');
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first();
+    if (n && n.n > 0) throw new HttpError(409, 'El sistema ya fue configurado.');
+    const b = await body(req);
+    const nombre = String(b.nombre || '').trim(), pin = String(b.pin || '');
+    if (!nombre) throw new HttpError(400, 'Escribe el nombre del dueño.');
+    if (!/^\d{6,12}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 6 a 12 dígitos.');
+    const u = await createUser(env, nombre, 'dueno', pin);
+    await log(env, req, u, 'setup', null, null, 'Dueño creado');
+    return json({ ok: true, usuario: { id: u.id, nombre: u.nombre, rol: u.rol } }, 201);
+  }
+
+  if (seg[0] === 'login' && m === 'POST') {
+    const ip = ipOf(req), now = Date.now();
+    const f = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_fails WHERE ip = ? AND at > ?').bind(ip, now - LOCK_MS).first();
+    if (f && f.n >= MAX_FAILS) throw new HttpError(429, 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.');
+    const b = await body(req); const pin = String(b.pin || '');
+    let found = null;
+    if (/^\d{4,12}$/.test(pin)) {
+      const { results } = await env.DB.prepare('SELECT * FROM users WHERE activo = 1').all();
+      for (const u of results) if (safeEq(await hashPin(pin, u.salt), u.pin_hash)) { found = u; break; }
+    }
+    if (!found) {
+      await env.DB.prepare('INSERT INTO login_fails (ip, at) VALUES (?, ?)').bind(ip, now).run();
+      await env.DB.prepare('DELETE FROM login_fails WHERE at < ?').bind(now - 24 * 3600 * 1000).run();
+      await log(env, req, null, 'login_fallido');
+      throw new HttpError(401, 'PIN incorrecto.');
+    }
+    await env.DB.prepare('DELETE FROM login_fails WHERE ip = ?').bind(ip).run();
+    const t = await makeToken(env, found);
+    await log(env, req, found, 'login');
+    return json({ token: t.token, exp: t.exp, usuario: { id: found.id, nombre: found.nombre, rol: found.rol } });
+  }
+
+  // ---- todo lo demás requiere sesión
+  let tok = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!tok && seg[0] === 'files' && m === 'GET') tok = url.searchParams.get('t') || '';
+  const u = await readToken(env, tok);
+  if (!u) throw new HttpError(401, 'Tu sesión venció. Vuelve a entrar con tu PIN.');
+  const owner = () => { if (u.rol !== 'dueno') throw new HttpError(403, 'Solo el dueño puede hacer esto.'); };
+
+  if (seg[0] === 'me' && m === 'GET') return json({ usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
+
+  if (seg[0] === 'docs') {
+    const col = seg[1];
+    if (!COLS.includes(col)) throw new HttpError(404, 'Colección no válida.');
+    if (!canRead(u, col)) throw new HttpError(403, 'Solo el dueño puede ver esto.');
+    if (seg.length === 2 && m === 'GET') {
+      const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+      const { results } = await env.DB.prepare('SELECT id, data, updated_at, updated_by, deleted FROM docs WHERE col = ? AND updated_at > ? ORDER BY updated_at LIMIT 5000').bind(col, since).all();
+      return json({ col, now: Date.now(), docs: results.map((r) => ({ id: r.id, data: r.deleted ? null : JSON.parse(r.data), updated_at: r.updated_at, updated_by: r.updated_by, deleted: !!r.deleted })) });
+    }
+    const id = seg.slice(2).join('/');
+    if (seg.length !== 3 || !ID_RE.test(id)) throw new HttpError(400, 'Identificador no válido.');
+    if (m === 'GET') {
+      const r = await env.DB.prepare('SELECT data, updated_at, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first();
+      if (!r || r.deleted) throw new HttpError(404, 'No existe.');
+      return json({ id, data: JSON.parse(r.data), updated_at: r.updated_at });
+    }
+    if (m === 'PUT') {
+      const raw = await req.text();
+      if (raw.length > MAX_DOC) throw new HttpError(413, 'El documento es demasiado grande (máximo 512 KB).');
+      let b; try { b = JSON.parse(raw); } catch { throw new HttpError(400, 'El documento no es JSON válido.'); }
+      const data = b && typeof b === 'object' && b.data && typeof b.data === 'object' && !Array.isArray(b.data) ? b.data : null;
+      if (!data) throw new HttpError(400, 'Falta el documento.');
+      const str = JSON.stringify(data);
+      if (str.length > MAX_DOC) throw new HttpError(413, 'El documento es demasiado grande (máximo 512 KB).');
+      await checkWrite(env, u, col, id, data);
+      const now = Date.now();
+      await env.DB.prepare('INSERT INTO docs (col, id, data, updated_at, updated_by, deleted) VALUES (?,?,?,?,?,0) ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, deleted = 0')
+        .bind(col, id, str, now, u.id).run();
+      await log(env, req, u, 'guardar', col, id, summary(col, data));
+      return json({ ok: true, id, updated_at: now });
+    }
+    if (m === 'DELETE') {
+      owner();
+      const now = Date.now();
+      await env.DB.prepare('UPDATE docs SET deleted = 1, updated_at = ?, updated_by = ? WHERE col = ? AND id = ?').bind(now, u.id, col, id).run();
+      await log(env, req, u, 'borrar', col, id);
+      return json({ ok: true, id, updated_at: now });
+    }
+  }
+
+  if (seg[0] === 'files') {
+    if (m === 'POST' && seg.length === 1) {
+      const name = decodeURIComponent(req.headers.get('X-File-Name') || 'archivo').replace(/[^\w.\-]+/g, '_').slice(-80) || 'archivo';
+      const len = Number(req.headers.get('Content-Length') || 0);
+      if (len > MAX_FILE) throw new HttpError(413, 'El archivo pasa de 10 MB.');
+      const buf = await req.arrayBuffer();
+      if (!buf.byteLength) throw new HttpError(400, 'El archivo está vacío.');
+      if (buf.byteLength > MAX_FILE) throw new HttpError(413, 'El archivo pasa de 10 MB.');
+      const d = new Date(), key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}/${hex(rand(8))}-${name}`;
+      const tipo = req.headers.get('Content-Type') || 'application/octet-stream';
+      await env.FILES.put(key, buf, { httpMetadata: { contentType: tipo } });
+      await env.DB.prepare('INSERT INTO files (key, nombre, tipo, bytes, at, user_id) VALUES (?,?,?,?,?,?)').bind(key, name, tipo, buf.byteLength, Date.now(), u.id).run();
+      await log(env, req, u, 'subir_archivo', 'files', key, `${name} (${buf.byteLength} bytes)`);
+      return json({ ok: true, key }, 201);
+    }
+    const key = seg.slice(1).map(decodeURIComponent).join('/');
+    if (!key || !/^\d{4}-\d{2}\/[\w.\-]+$/.test(key)) throw new HttpError(400, 'Archivo no válido.');
+    if (m === 'GET') {
+      const o = await env.FILES.get(key);
+      if (!o) throw new HttpError(404, 'El archivo no existe.');
+      return new Response(o.body, { headers: { 'Content-Type': (o.httpMetadata && o.httpMetadata.contentType) || 'application/octet-stream', 'Cache-Control': 'private, max-age=3600' } });
+    }
+    if (m === 'DELETE') {
+      owner();
+      await env.FILES.delete(key);
+      await env.DB.prepare('DELETE FROM files WHERE key = ?').bind(key).run();
+      await log(env, req, u, 'borrar_archivo', 'files', key);
+      return json({ ok: true });
+    }
+  }
+
+  if (seg[0] === 'logs') {
+    if (m === 'GET') {
+      owner();
+      const desde = Number(url.searchParams.get('desde')) || Date.now() - 7 * 86400000;
+      const { results } = await env.DB.prepare('SELECT * FROM logs WHERE at >= ? ORDER BY at DESC LIMIT 1000').bind(desde).all();
+      return json({ logs: results });
+    }
+    if (m === 'POST') {
+      const b = await body(req);
+      await log(env, req, u, 'app:' + String(b.accion || 'evento').slice(0, 40), null, null, b.detalle);
+      return json({ ok: true });
+    }
+  }
+
+  if (seg[0] === 'users') {
+    owner();
+    if (m === 'GET' && seg.length === 1) {
+      const { results } = await env.DB.prepare('SELECT id, nombre, rol, activo, creado FROM users ORDER BY creado').all();
+      return json({ users: results.map((r) => ({ ...r, activo: !!r.activo })) });
+    }
+    if (m === 'POST' && seg.length === 1) {
+      const b = await body(req);
+      const nombre = String(b.nombre || '').trim(), rol = String(b.rol || ''), pin = String(b.pin || '');
+      if (!nombre) throw new HttpError(400, 'Escribe el nombre.');
+      if (!ROLES.includes(rol)) throw new HttpError(400, 'Rol no válido.');
+      if (!/^\d{6,12}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 6 a 12 dígitos.');
+      await pinFree(env, pin);
+      const nu = await createUser(env, nombre, rol, pin);
+      await log(env, req, u, 'crear_usuario', 'users', nu.id, `${nombre} (${rol})`);
+      return json({ ok: true, usuario: { id: nu.id, nombre, rol, activo: true } }, 201);
+    }
+    if (m === 'POST' && seg.length === 2) {
+      const id = seg[1];
+      const row = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+      if (!row) throw new HttpError(404, 'El usuario no existe.');
+      const b = await body(req);
+      if (b.nombre !== undefined) { const n = String(b.nombre).trim(); if (!n) throw new HttpError(400, 'Escribe el nombre.'); await env.DB.prepare('UPDATE users SET nombre = ? WHERE id = ?').bind(n, id).run(); }
+      if (b.activo !== undefined) {
+        if (!b.activo && id === u.id) throw new HttpError(400, 'No puedes desactivarte a ti mismo.');
+        await env.DB.prepare('UPDATE users SET activo = ? WHERE id = ?').bind(b.activo ? 1 : 0, id).run();
+      }
+      if (b.pin !== undefined) {
+        const pin = String(b.pin);
+        if (!/^\d{6,12}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 6 a 12 dígitos.');
+        await pinFree(env, pin, id);
+        const salt = hex(rand(16));
+        await env.DB.prepare('UPDATE users SET pin_hash = ?, salt = ? WHERE id = ?').bind(await hashPin(pin, salt), salt, id).run();
+      }
+      await log(env, req, u, 'editar_usuario', 'users', id, Object.keys(b).filter((k) => k !== 'pin').concat(b.pin !== undefined ? ['pin'] : []).join(', '));
+      return json({ ok: true });
+    }
+    if (m === 'DELETE' && seg.length === 2) {
+      const id = seg[1];
+      if (id === u.id) throw new HttpError(400, 'No puedes desactivarte a ti mismo.');
+      const r = await env.DB.prepare('UPDATE users SET activo = 0 WHERE id = ?').bind(id).run();
+      await log(env, req, u, 'desactivar_usuario', 'users', id);
+      return json({ ok: true });
+    }
+  }
+  throw new HttpError(404, 'Ruta no encontrada.');
+}
+async function pinFree(env, pin, exceptId) {
+  const { results } = await env.DB.prepare('SELECT id, pin_hash, salt FROM users').all();
+  for (const r of results) if (r.id !== exceptId && safeEq(await hashPin(pin, r.salt), r.pin_hash)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona. Elige otro.');
+}
+async function createUser(env, nombre, rol, pin) {
+  const id = 'u' + hex(rand(6)), salt = hex(rand(16));
+  await env.DB.prepare('INSERT INTO users (id, nombre, rol, pin_hash, salt, activo, creado) VALUES (?,?,?,?,?,1,?)').bind(id, nombre, rol, await hashPin(pin, salt), salt, Date.now()).run();
+  return { id, nombre, rol };
+}
+
+export default {
+  async fetch(req, env) {
+    const cors = corsHeaders(env, req);
+    if (req.method === 'OPTIONS') {
+      return Object.keys(cors).length ? new Response(null, { status: 204, headers: cors }) : new Response(null, { status: 403 });
+    }
+    try {
+      const res = await route(req, env);
+      for (const [k, v] of Object.entries(cors)) res.headers.set(k, v);
+      return res;
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status, cors);
+      console.error('Error interno', e && e.stack ? e.stack : e);
+      return json({ error: 'Ocurrió un error en el servidor. Inténtalo de nuevo.' }, 500, cors);
+    }
+  },
+};

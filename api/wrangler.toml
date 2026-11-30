@@ -1,0 +1,27 @@
+name = "caja-facturacion-api"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+routes = [
+  { pattern = "api-caja.corporaciongutierrez.com", custom_domain = true }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "caja-facturacion-db"
+database_id = "PENDIENTE_ID_D1"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "caja-facturacion-archivos"
+
+[vars]
+ALLOWED_ORIGIN = "https://caja.corporaciongutierrez.com,https://alexisg26.github.io"
+
+[observability]
+enabled = true
+
+# Secretos (no van en este archivo):
+#   wrangler secret put TOKEN_SECRET   (48+ caracteres aleatorios)
+#   wrangler secret put SETUP_KEY
