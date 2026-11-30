@@ -70,6 +70,8 @@ async def main():
     # ---- sin conexión
     await B.set_offline(True)
     await pb.reload(); await pb.wait_for_selector('.tile',timeout=8000)
+    ok('categoría Recientes aparece primero', (await pb.locator('.chips button').first.inner_text())=='Recientes')
+    await pb.click('.chips button:has-text("Todas")')
     ok('sin conexión: la app abre desde el caché', await pb.locator('.tile').count()>=4)
     await pb.wait_for_timeout(800)
     await pb.click('.tile >> nth=3'); await pb.click('[data-act=cart]'); await pb.click('[data-act=topay]'); await pb.click('[data-act=confirm]')
@@ -107,7 +109,7 @@ async def main():
     # resumen en escritorio
     await pa.set_viewport_size({'width':1280,'height':860}); await pa.click('.side [data-k=resumen]'); await pa.wait_for_timeout(400); await pa.screenshot(path=shots+'07-resumen-escritorio.png')
     # cerrar sesión con trabajo abierto → doble toque
-    await pb.click('.tile >> nth=0'); btn=pb.locator('[data-act=logout]'); await btn.click(); t1=await btn.inner_text()
+    await pb.click('.chips button:has-text("Todas")'); await pb.click('.tile >> nth=0'); btn=pb.locator('[data-act=logout]'); await btn.click(); t1=await btn.inner_text()
     ok('cerrar sesión con venta abierta pide doble toque', 'otra vez' in t1, t1)
     await btn.click(); await pb.wait_for_selector('#lp',timeout=3000); ok('segundo toque cierra la sesión', await pb.evaluate("localStorage.getItem('caja.ses')")=='null')
     # ---- instalabilidad
