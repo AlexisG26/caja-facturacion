@@ -15,7 +15,7 @@ async def main():
     await pg.wait_for_selector('[data-act=fidon]',timeout=5000); await pg.screenshot(path=S+'27-oferta-faceid.png'); print('oferta de Face ID tras entrar con PIN: OK')
     await pg.click('[data-act=fidon]'); await pg.wait_for_selector('.wdone h2:has-text("activado")',timeout=8000); print('activado:',await pg.inner_text('.wdone h2'))
     await pg.click('.wdone [data-act=close]')
-    await pg.click('[data-act=logout]'); await pg.wait_for_selector('[data-act=fidlogin]'); await pg.screenshot(path=S+'28-entrar-faceid.png')
+    await pg.click('.bnav [data-k=cuenta]'); await pg.click('.sec [data-act=logout]'); await pg.wait_for_selector('[data-act=fidlogin]'); await pg.screenshot(path=S+'28-entrar-faceid.png')
     await pg.click('[data-act=fidlogin]'); await pg.wait_for_selector('.tile',timeout=8000); print('entró con Face ID:',await pg.evaluate("JSON.parse(localStorage.getItem('caja.ses')).usuario.nombre"))
     # dueño: sección Face ID
     c2=await b.new_context(viewport={'width':390,'height':844},device_scale_factor=2); await c2.add_init_script(INIT+"localStorage.setItem('caja.pkNo.x',1)"); p2=await c2.new_page()

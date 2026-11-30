@@ -86,7 +86,7 @@ async def main():
     got=False
     for i in range(20):
       await pa.wait_for_timeout(500)
-      await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=inicio]')
+      await pa.click('.tabbar [data-k=inicio]')
       if 'L 108.00' in (await pa.inner_text('.hhead')).replace('\xa0',' '): got=True; break
     ok('el dueño recibe la venta hecha sin conexión', got)
     await pa.click('[data-act=wizgo]'); await pa.click('[data-act=wnext]'); await pa.fill('#wn','Churros Picantes'); await pa.click('[data-act=wnext]'); await pa.fill('#wp','22'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wnext]')
@@ -99,13 +99,13 @@ async def main():
     ok('asistente paso a paso crea un producto y la vendedora lo ve', seen)
     await pa.click('[data-act=simplemenu]') if await pa.locator('[data-act=simplemenu]').count() else None
     # usuarios / bitácora / respaldo
-    await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=usuarios]'); await pa.wait_for_selector('tr[data-act=uedit]',timeout=5000)
+    await pa.click('.tabbar [data-k=mas]'); await pa.click('main [data-k=usuarios]'); await pa.wait_for_selector('tr[data-act=uedit]',timeout=5000)
     ok('Usuarios y cajas lista los 2 usuarios', await pa.locator('tr[data-act=uedit]').count()==2)
     await pa.screenshot(path=shots+'05-usuarios.png')
-    await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=bitacora]'); await pa.wait_for_timeout(800)
+    await pa.click('.tabbar [data-k=mas]'); await pa.click('main [data-k=bitacora]'); await pa.wait_for_timeout(800)
     txt=await pa.inner_text('main'); ok('Bitácora muestra entradas y ventas', 'Entró' in txt and 'Guardó ventas' in txt)
     await pa.screenshot(path=shots+'06-bitacora.png',full_page=True)
-    await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=respaldo]')
+    await pa.click('.tabbar [data-k=mas]'); await pa.click('main [data-k=respaldo]')
     async with pa.expect_download() as dl: await pa.click('[data-act=bkdown]')
     d=await dl.value; path=await d.path(); bk=json.load(open(path))
     ok('respaldo .json con todas las colecciones', set(bk['cols'].keys())=={'config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes'} and len(bk['cols']['productos'])>=5)
@@ -117,7 +117,7 @@ async def main():
     # resumen en escritorio
     await pa.set_viewport_size({'width':1280,'height':860}); await pa.click('.side [data-k=resumen]'); await pa.wait_for_timeout(400); await pa.screenshot(path=shots+'07-resumen-escritorio.png')
     # cerrar sesión con trabajo abierto → doble toque
-    await pb.click('.chips button:has-text("Todas")'); await pb.click('.tile >> nth=0'); btn=pb.locator('[data-act=logout]'); await btn.click(); t1=await btn.inner_text()
+    await pb.click('.chips button:has-text("Todas")'); await pb.click('.tile >> nth=0'); await pb.click('.bnav [data-k=cuenta]'); btn=pb.locator('.sec [data-act=logout]'); await btn.click(); t1=await btn.inner_text()
     ok('cerrar sesión con venta abierta pide doble toque', 'otra vez' in t1, t1)
     await btn.click(); await pb.wait_for_selector('#lp',timeout=3000); ok('segundo toque cierra la sesión', await pb.evaluate("localStorage.getItem('caja.ses')")=='null')
     # ---- instalabilidad
