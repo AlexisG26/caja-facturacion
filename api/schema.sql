@@ -47,3 +47,21 @@ CREATE TABLE IF NOT EXISTS files (
   at INTEGER NOT NULL,
   user_id TEXT
 );
+
+-- Face ID / huella (WebAuthn passkeys)
+CREATE TABLE IF NOT EXISTS passkeys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  pubkey TEXT NOT NULL,
+  alg INTEGER NOT NULL,
+  nombre TEXT,
+  creado INTEGER NOT NULL,
+  ultimo_uso INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys (user_id);
+CREATE TABLE IF NOT EXISTS challenges (
+  ch TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  user_id TEXT,
+  tipo TEXT NOT NULL
+);

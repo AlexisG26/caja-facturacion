@@ -40,6 +40,114 @@ async function readToken(env, tok) {
   return u;
 }
 
+
+// ---------- Face ID / huella (WebAuthn) ----------
+let pkReady = false;
+async function ensurePk(env) {
+  if (pkReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, pubkey TEXT NOT NULL, alg INTEGER NOT NULL, nombre TEXT, creado INTEGER NOT NULL, ultimo_uso INTEGER)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys (user_id)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS challenges (ch TEXT PRIMARY KEY, at INTEGER NOT NULL, user_id TEXT, tipo TEXT NOT NULL)').run();
+  pkReady = true;
+}
+const CH_TTL = 5 * 60 * 1000;
+async function newChallenge(env, tipo, uid) {
+  const ch = b64u(rand(32)), now = Date.now();
+  await env.DB.prepare('DELETE FROM challenges WHERE at < ?').bind(now - CH_TTL).run();
+  await env.DB.prepare('INSERT INTO challenges (ch, at, user_id, tipo) VALUES (?,?,?,?)').bind(ch, now, uid || null, tipo).run();
+  return ch;
+}
+async function useChallenge(env, ch, tipo, uid) {
+  const r = await env.DB.prepare('SELECT * FROM challenges WHERE ch = ?').bind(String(ch || '')).first();
+  if (r) await env.DB.prepare('DELETE FROM challenges WHERE ch = ?').bind(r.ch).run();
+  if (!r || r.tipo !== tipo || r.at < Date.now() - CH_TTL || (uid && r.user_id !== uid)) throw new HttpError(400, 'La verificación venció. Inténtalo de nuevo.');
+}
+function allowedOrigins(env) { return String(env.ALLOWED_ORIGIN || '').split(',').map((s) => s.trim()).filter(Boolean); }
+function parseClient(env, cdB64, tipo) {
+  let cd; try { cd = JSON.parse(new TextDecoder().decode(unb64u(cdB64))); } catch { throw new HttpError(400, 'Respuesta de Face ID no válida.'); }
+  if (cd.type !== tipo) throw new HttpError(400, 'Respuesta de Face ID no válida.');
+  if (!allowedOrigins(env).includes(cd.origin)) throw new HttpError(403, 'Origen no permitido.');
+  return cd;
+}
+function derToRaw(der) { // firma ECDSA DER → r||s (64 bytes)
+  let i = 2; if (der[1] & 0x80) i = 2 + (der[1] & 0x7f);
+  const read = () => { if (der[i++] !== 0x02) throw new Error('der'); const len = der[i++]; let v = der.slice(i, i + len); i += len; while (v.length > 32 && v[0] === 0) v = v.slice(1); const o = new Uint8Array(32); o.set(v, 32 - v.length); return o; };
+  const r = read(), s2 = read(); const out = new Uint8Array(64); out.set(r, 0); out.set(s2, 32); return out;
+}
+async function verifyAssertion(pub, alg, authData, cdRaw, sig) {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', cdRaw));
+  const data = new Uint8Array(authData.length + hash.length); data.set(authData, 0); data.set(hash, authData.length);
+  if (alg === -7) {
+    const key = await crypto.subtle.importKey('spki', pub, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, derToRaw(sig), data);
+  }
+  if (alg === -257) {
+    const key = await crypto.subtle.importKey('spki', pub, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, data);
+  }
+  return false;
+}
+async function passkeyRoutes(req, env, seg, m, u) {
+  await ensurePk(env);
+  if (seg[1] === 'register' && seg[2] === 'options' && m === 'POST') {
+    const { results } = await env.DB.prepare('SELECT id FROM passkeys WHERE user_id = ?').bind(u.id).all();
+    return json({ challenge: await newChallenge(env, 'reg', u.id), user: { id: b64u(enc.encode(u.id)), name: u.nombre, displayName: u.nombre }, exclude: results.map((r) => r.id) });
+  }
+  if (seg[1] === 'register' && !seg[2] && m === 'POST') {
+    const b = await body(req);
+    const cd = parseClient(env, b.clientDataJSON, 'webauthn.create');
+    await useChallenge(env, cd.challenge, 'reg', u.id);
+    const alg = Number(b.alg);
+    if (![-7, -257].includes(alg)) throw new HttpError(400, 'Este teléfono usa un tipo de llave que no se admite.');
+    if (!ID_RE.test(String(b.id || '')) || !b.publicKey) throw new HttpError(400, 'Respuesta de Face ID no válida.');
+    let pub; try { pub = unb64u(b.publicKey); await crypto.subtle.importKey('spki', pub, alg === -7 ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']); } catch { throw new HttpError(400, 'La llave de Face ID no es válida.'); }
+    const nombre = String(b.nombre || 'Teléfono').slice(0, 60);
+    await env.DB.prepare('INSERT OR REPLACE INTO passkeys (id, user_id, pubkey, alg, nombre, creado) VALUES (?,?,?,?,?,?)').bind(b.id, u.id, b.publicKey, alg, nombre, Date.now()).run();
+    await log(env, req, u, 'activar_faceid', 'passkeys', b.id, nombre);
+    return json({ ok: true }, 201);
+  }
+  if (!seg[1] && m === 'GET') {
+    const { results } = await env.DB.prepare('SELECT id, nombre, creado, ultimo_uso FROM passkeys WHERE user_id = ? ORDER BY creado').bind(u.id).all();
+    return json({ passkeys: results });
+  }
+  if (seg[1] && !seg[2] && m === 'DELETE') {
+    const r = await env.DB.prepare('SELECT user_id FROM passkeys WHERE id = ?').bind(seg[1]).first();
+    if (!r) throw new HttpError(404, 'No existe.');
+    if (r.user_id !== u.id && u.rol !== 'dueno') throw new HttpError(403, 'Solo puedes quitar tu propio Face ID.');
+    await env.DB.prepare('DELETE FROM passkeys WHERE id = ?').bind(seg[1]).run();
+    await log(env, req, u, 'quitar_faceid', 'passkeys', seg[1]);
+    return json({ ok: true });
+  }
+  throw new HttpError(404, 'Ruta no encontrada.');
+}
+async function passkeyLogin(req, env, seg, m) {
+  await ensurePk(env);
+  const ip = ipOf(req), now = Date.now();
+  const f = await env.DB.prepare('SELECT COUNT(*) AS n FROM login_fails WHERE ip = ? AND at > ?').bind(ip, now - LOCK_MS).first();
+  if (f && f.n >= MAX_FAILS) throw new HttpError(429, 'Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.');
+  if (seg[2] === 'options') return json({ challenge: await newChallenge(env, 'login', null) });
+  const fail = async (msg) => { await env.DB.prepare('INSERT INTO login_fails (ip, at) VALUES (?, ?)').bind(ip, now).run(); await log(env, req, null, 'faceid_fallido'); throw new HttpError(401, msg); };
+  const b = await body(req);
+  const cd = parseClient(env, b.clientDataJSON, 'webauthn.get');
+  await useChallenge(env, cd.challenge, 'login', null);
+  const pk = await env.DB.prepare('SELECT * FROM passkeys WHERE id = ?').bind(String(b.id || '')).first();
+  if (!pk) return fail('Este Face ID ya no está registrado. Entra con tu PIN y vuelve a activarlo.');
+  let ad, sig; try { ad = unb64u(b.authenticatorData); sig = unb64u(b.signature); } catch { return fail('Respuesta de Face ID no válida.'); }
+  const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(new URL(cd.origin).hostname)));
+  if (ad.length < 37 || !rpHash.every((x, i) => x === ad[i])) return fail('Respuesta de Face ID no válida.');
+  const flags = ad[32];
+  if (!(flags & 0x01) || !(flags & 0x04)) return fail('Face ID no confirmó tu identidad.');
+  let ok = false; try { ok = await verifyAssertion(unb64u(pk.pubkey), pk.alg, ad, unb64u(b.clientDataJSON), sig); } catch (e) { console.error('passkey verify', e); }
+  if (!ok) return fail('No se pudo verificar Face ID.');
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ? AND activo = 1').bind(pk.user_id).first();
+  if (!u) return fail('Tu usuario está desactivado.');
+  await env.DB.prepare('UPDATE passkeys SET ultimo_uso = ? WHERE id = ?').bind(now, pk.id).run();
+  await env.DB.prepare('DELETE FROM login_fails WHERE ip = ?').bind(ip).run();
+  const t = await makeToken(env, u);
+  await log(env, req, u, 'login_faceid', 'passkeys', pk.id, pk.nombre);
+  return json({ token: t.token, exp: t.exp, usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
+}
+
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 
@@ -137,6 +245,8 @@ async function route(req, env) {
     return json({ token: t.token, exp: t.exp, usuario: { id: found.id, nombre: found.nombre, rol: found.rol } });
   }
 
+  if (seg[0] === 'passkey' && seg[1] === 'login' && m === 'POST') return passkeyLogin(req, env, seg, m);
+
   // ---- todo lo demás requiere sesión
   let tok = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   if (!tok && seg[0] === 'files' && m === 'GET') tok = url.searchParams.get('t') || '';
@@ -144,6 +254,7 @@ async function route(req, env) {
   if (!u) throw new HttpError(401, 'Tu sesión venció. Vuelve a entrar con tu PIN.');
   const owner = () => { if (u.rol !== 'dueno') throw new HttpError(403, 'Solo el dueño puede hacer esto.'); };
 
+  if (seg[0] === 'passkey' || seg[0] === 'passkeys') return passkeyRoutes(req, env, seg, m, u);
   if (seg[0] === 'me' && m === 'GET') return json({ usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
 
   if (seg[0] === 'img' && m === 'GET') {

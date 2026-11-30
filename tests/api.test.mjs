@@ -77,6 +77,33 @@ r = await call('DELETE', '/api/files/' + K, { token: T }); t('dueño borra archi
 r = await call('POST', '/api/logs', { token: TV, body: { accion: 'cierre', detalle: 'prueba' } }); t('app registra evento', r.s === 200);
 r = await call('GET', '/api/logs', { token: TV }); t('vendedor NO ve la bitácora → 403', r.s === 403);
 r = await call('GET', '/api/logs', { token: T }); t('dueño ve la bitácora con escrituras resumidas', r.s === 200 && r.j.logs.some((l) => l.accion === 'guardar' && l.col === 'ventas' && /facturas/.test(l.detalle)) && r.j.logs.some((l) => l.accion === 'app:cierre'));
+// Face ID (passkeys) con una llave generada aquí
+{ const ORI = 'http://localhost:8080'; const enc = new TextEncoder();
+  const b64u = (b) => Buffer.from(b).toString('base64url');
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const spki = b64u(await crypto.subtle.exportKey('spki', kp.publicKey));
+  const toDer = (raw) => { const enc1 = (x) => { let i = 0; while (i < x.length - 1 && x[i] === 0) i++; x = x.slice(i); if (x[0] & 0x80) x = Buffer.concat([Buffer.from([0]), x]); return Buffer.concat([Buffer.from([2, x.length]), x]); };
+    const r = enc1(Buffer.from(raw.slice(0, 32))), s2 = enc1(Buffer.from(raw.slice(32))); return Buffer.concat([Buffer.from([0x30, r.length + s2.length]), r, s2]); };
+  const authData = async (flags) => Buffer.concat([Buffer.from(await crypto.subtle.digest('SHA-256', enc.encode('localhost'))), Buffer.from([flags]), Buffer.from([0, 0, 0, 1])]);
+  const sign = async (ad, cd) => { const h = Buffer.from(await crypto.subtle.digest('SHA-256', cd)); return toDer(new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, kp.privateKey, Buffer.concat([ad, h])))); };
+  r = await call('POST', '/api/passkey/register/options', { token: TV, body: {} }); t('pedir registro de Face ID', r.s === 200 && r.j.challenge);
+  let cd = Buffer.from(JSON.stringify({ type: 'webauthn.create', challenge: r.j.challenge, origin: ORI }));
+  r = await call('POST', '/api/passkey/register', { token: TV, body: { id: 'cred-1', publicKey: spki, alg: -7, clientDataJSON: b64u(cd), nombre: 'iPhone' } }); t('activar Face ID', r.s === 201);
+  r = await call('POST', '/api/passkey/register', { token: TV, body: { id: 'cred-2', publicKey: spki, alg: -7, clientDataJSON: b64u(cd), nombre: 'iPhone' } }); t('reto usado dos veces → 400', r.s === 400);
+  const login = async (over = {}, flags = 0x05, ip) => { const o = await call('POST', '/api/passkey/login/options', { body: {}, ip });
+    const c = Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: o.j.challenge, origin: over.origin || ORI })); const ad = await authData(flags);
+    return call('POST', '/api/passkey/login', { body: { id: over.id || 'cred-1', clientDataJSON: b64u(c), authenticatorData: b64u(ad), signature: b64u(over.badSig ? Buffer.alloc(70, 1) : await sign(ad, c)) }, ip }); };
+  r = await login(); t('entrar con Face ID → token del vendedor', r.s === 200 && r.j.usuario.rol === 'vendedor' && r.j.token);
+  const TF = r.j.token; r = await call('GET', '/api/docs/productos', { token: TF }); t('el token de Face ID sirve', r.s === 200);
+  r = await login({ badSig: true }); t('firma falsa → 401', r.s === 401);
+  r = await login({}, 0x01); t('sin verificación de usuario (Face ID) → 401', r.s === 401);
+  r = await login({ origin: 'https://malo.com' }); t('origen ajeno → 403', r.s === 403);
+  r = await login({ id: 'no-existe' }); t('llave desconocida → 401', r.s === 401);
+  r = await call('GET', '/api/passkeys', { token: TV }); t('ver mis teléfonos con Face ID', r.s === 200 && r.j.passkeys.length === 1 && r.j.passkeys[0].ultimo_uso);
+  r = await call('DELETE', '/api/passkeys/cred-1', { token: TV }); t('quitar Face ID', r.s === 200);
+  r = await login(); t('Face ID quitado ya no entra', r.s === 401);
+  r = await call('GET', '/api/logs', { token: T }); t('bitácora registra Face ID', r.j.logs.some((l) => l.accion === 'login_faceid') && r.j.logs.some((l) => l.accion === 'activar_faceid'));
+}
 // desactivar
 r = await call('DELETE', '/api/users/' + VID, { token: T }); t('dueño desactiva vendedor', r.s === 200);
 r = await call('GET', '/api/docs/productos', { token: TV }); t('token de usuario desactivado → 401', r.s === 401);

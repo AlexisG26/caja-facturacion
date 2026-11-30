@@ -170,6 +170,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--ln2)}
 .plist .pi{width:52px;height:44px;border-radius:8px;display:grid;place-items:center;color:#fff;overflow:hidden;flex:none}.plist .pi svg{width:26px}.plist .pi img{width:100%;height:100%;object-fit:cover}
 .plist b{display:block;font-size:18px}.plist small{font-size:16px;color:var(--mut)}
 .wz .wfile{display:flex;align-items:center;justify-content:center;cursor:pointer;min-height:60px}.wz label.btn.gh{color:var(--ink)}.wlink{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:10px}.wdanger b{color:var(--acc)}
+.fid{width:72px;height:72px;margin:6px auto 0;color:var(--acc)}.fid svg{width:100%;height:100%}.fid.sm{width:48px;height:48px;margin:0;flex:none}
+.fidbtn{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px}.fidbtn svg{width:30px;height:30px}
 .wz label.btn{color:var(--bg);font-size:19px;margin-top:6px}.wdone{padding:10px 0}.wdone .wprev{margin:10px auto}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:60;font-weight:600;max-width:90vw}
 .adm{display:grid;gap:28px}.menu{margin-right:2px}
@@ -307,9 +309,10 @@ window.__caja={get db(){return db},SY:()=>SY};function makeDb(){return{doc:p=>{c
 function endSession(msg){const was=!!SES;SES=null;ls.set('caja.ses',null);stopSync();for(const k in unsub){try{unsub[k]&&unsub[k]()}catch(e){}delete unsub[k]}
   Object.assign(S,{role:null,me:null,cart:[],cfg:null,cfgOk:false,prods:[],vends:[],anul:{},vdocs:{},rdocs:{},cierres:[],movs:[],clis:[],tab:'inicio',vtab:'vender',users:null});S.stockFrom=null;
   sheet('');render();if(msg&&was)toast(msg)}
-async function doLogin(pin){const r=await api('POST','/api/login',{pin});
+async function doLogin(pin){finishLogin(await api('POST','/api/login',{pin}),true)}
+function finishLogin(r,viaPin){
   const prev=ls.get('caja.uid');if(prev&&prev!==r.usuario.id){for(const c of ALLCOLS)ls.set('caja.c.'+c,null);SY.pend=[];savePend()}ls.set('caja.uid',r.usuario.id);
-  SES={token:r.token,exp:r.exp,usuario:r.usuario};ls.set('caja.ses',SES);boot()}
+  SES={token:r.token,exp:r.exp,usuario:r.usuario};ls.set('caja.ses',SES);S.viaPin=!!viaPin;boot()}
 setInterval(()=>{if(SES&&SES.exp<Date.now())endSession('Tu sesión de 12 horas terminó. Entra de nuevo con tu PIN.')},30000);
 
 
@@ -353,7 +356,7 @@ function boot(){db=makeDb();S.role=SES.usuario.rol==='dueno'?'a':'v';S.me={id:SE
   unsub.cl=db.collection('clientes').onSnapshot(s=>{S.clis=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
   unsub.a=db.collection('anulaciones').onSnapshot(s=>{S.anul={};for(const d of s.docs)S.anul[d.id]=d.data();render()},()=>{});
   if(S.role==='a')setPreset(S.preset||'hoy');render();
-  if(!standalone()&&!ls.get('caja.instSeen'))setTimeout(()=>{if(!$('#ov').innerHTML)installSheet()},1200)}
+  setTimeout(async()=>{if($('#ov').innerHTML)return;if(S.viaPin&&await offerFace())return;if(!standalone()&&!ls.get('caja.instSeen')&&!$('#ov').innerHTML)installSheet()},1200)}
 function start(){if(SES)boot();else render()}
 function subStock(){const f=minStockDate();if(S.stockFrom===f&&unsub.v)return;S.stockFrom=f;unsub.v&&unsub.v();
   unsub.v=db.collection('ventas').where('fecha','>=',f).onSnapshot(s=>{S.vdocs={};for(const d of s.docs)S.vdocs[d.id]=d.data();if(!s.metadata.fromCache)setTimeout(seedIfEmpty,300);render()},()=>{})}
@@ -382,9 +385,10 @@ function renderLogin(a){if(S.setupMode){a.innerHTML=`<div class="login"><div cla
   <div id="lerr" class="lerr" role="alert"></div><button class="btn acc full" style="margin-top:12px" ${S.busy?'disabled':''}>${S.busy?'Creando…':'Crear dueño y entrar'}</button></form>
   <button class="btn gh full" style="margin-top:8px" data-act="setupoff">Ya tengo PIN</button></div></div>`;return}
   a.innerHTML=`<div class="login"><div class="panel"><p class="mut" style="margin:0 0 4px">Caja y facturación</p><h1>Entrar</h1>
+  ${PK_OK&&ls.get('caja.pkAny')?`<button class="btn acc full wbig fidbtn" data-act="fidlogin" ${S.busy?'disabled':''}>${FIDSVG}<span>Entrar con ${FACE}</span></button><p class="mut" style="text-align:center;margin:14px 0 0">o con su PIN</p>`:''}
   <form data-form="login" autocomplete="off"><label for="lp">Tu PIN</label><input id="lp" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]*" minlength="4" maxlength="12" required autofocus>
   <div id="lerr" class="lerr" role="alert"></div><button class="btn acc full" style="margin-top:12px" ${S.busy?'disabled':''}>${S.busy?'Entrando…':'Entrar'}</button></form>
-  <p class="mut" style="font-size:13px;margin-bottom:0">Cada persona tiene su propio PIN. Si lo olvidaste, pídele al dueño que te asigne uno nuevo.</p><button class="lnk" style="margin-top:6px" data-act="setupon">Primera vez: crear el dueño</button></div>${installBtn('btn gh instfix')}</div>`;setTimeout(()=>$('#lp')?.focus(),50)}
+  <p class="mut" style="font-size:13px;margin-bottom:0">Cada persona tiene su propio PIN. Si lo olvidaste, pídele al dueño que te asigne uno nuevo.</p>${ls.get('caja.uid')?'':'<button class="lnk" style="margin-top:6px" data-act="setupon">Primera vez: crear el dueño</button>'}</div>${installBtn('btn gh instfix')}</div>`;setTimeout(()=>$('#lp')?.focus(),50)}
 /* Recientes: lo más vendido (todas las cajas) más lo que se usa en este teléfono */
 function recientes(act){const sc={};const now=Date.now();
   for(const d of Object.values(S.vdocs))for(const s of(d.items||[])){if(S.anul[s.id])continue;const w=s.ts>now-7*864e5?2:1;for(const l of s.lines)sc[l.id]=(sc[l.id]||0)+l.q*w}
@@ -487,7 +491,7 @@ function mineSheet(){const me=S.me,d=S.vdocs[today()+'_'+me.id];const items=(d?.
   <h2 style="margin-top:20px">Facturas</h2>${items.map(s=>`<div class="line" data-act="ropen" data-id="${esc(s.id)}" style="cursor:pointer"><div><b style="font-weight:600">${esc(s.num.slice(-8))}</b> <span class="mut">${hora(s.ts)}</span>${S.anul[s.id]?' <span class="tag red">Anulada</span>':''}<div class="mut" style="font-size:14px">${esc(s.cli)} · ${PAY[s.met]}</div></div><span></span><b class="num">${fm(s.total)}</b></div>`).join('')||'<p class="empty">Aún no hay ventas hoy.</p>'}`)}
 
 /* ---------- administración: secciones ---------- */
-const NI={usuarios:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',bitacora:'M12 7v5l3 2 M3.5 12a8.5 8.5 0 1 0 2.5-6 M3 4v4h4',respaldo:'M12 3v12 M7 10l5 5 5-5 M4 17v3h16v-3',inicio:'M3 11l9-7 9 7 M5 10v10h14V10',facturas:'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',cierres:'M3 7h18v12H3z M3 11h18 M7 15h3',productos:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',categorias:'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',existencias:'M3 20h18 M6 20V10 M11 20V5 M16 20v-8',movimientos:'M7 4v16 M3 8l4-4 4 4 M17 20V4 M13 16l4 4 4-4',resumen:'M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6',rprod:'M4 6h16 M4 12h10 M4 18h6',rcat:'M12 3a9 9 0 1 0 9 9h-9z M14 3.3A9 9 0 0 1 20.7 10H14z',rvend:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',libro:'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11',vendedores:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',clientes:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M16 4a3.5 3.5 0 0 1 0 7 M18 13.5a7 7 0 0 1 4 6.5',ajustes:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1',ayuda:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17h.01'};
+const NI={faceid:'M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M9 9v1.5 M15 9v1.5 M12 9v4h-1 M9 15.5c1.8 1.4 4.2 1.4 6 0',usuarios:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',bitacora:'M12 7v5l3 2 M3.5 12a8.5 8.5 0 1 0 2.5-6 M3 4v4h4',respaldo:'M12 3v12 M7 10l5 5 5-5 M4 17v3h16v-3',inicio:'M3 11l9-7 9 7 M5 10v10h14V10',facturas:'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',cierres:'M3 7h18v12H3z M3 11h18 M7 15h3',productos:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',categorias:'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',existencias:'M3 20h18 M6 20V10 M11 20V5 M16 20v-8',movimientos:'M7 4v16 M3 8l4-4 4 4 M17 20V4 M13 16l4 4 4-4',resumen:'M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6',rprod:'M4 6h16 M4 12h10 M4 18h6',rcat:'M12 3a9 9 0 1 0 9 9h-9z M14 3.3A9 9 0 0 1 20.7 10H14z',rvend:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',libro:'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11',vendedores:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',clientes:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M16 4a3.5 3.5 0 0 1 0 7 M18 13.5a7 7 0 0 1 4 6.5',ajustes:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1',ayuda:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17h.01'};
 const nsvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${NI[k]}"/></svg>`;
 const SEC={
  inicio:{g:'',t:'Inicio',d:'Lo más importante de hoy y los pasos para dejar todo listo.'},
@@ -505,6 +509,7 @@ const SEC={
  clientes:{g:'Personas',t:'Clientes',d:'Empresas y personas con RTN para facturar más rápido.',range:1},
  ajustes:{g:'Configuración',t:'Negocio y facturación',d:'Datos de la factura, CAI del SAR, impuestos y permisos.'},
  usuarios:{g:'Configuración',t:'Usuarios y cajas',d:'Quién entra, con qué rol, y quién puede vender con su propio correlativo.'},
+ faceid:{g:'Configuración',t:'Face ID',d:'Entrar sin escribir el PIN, con la cara o la huella del teléfono.'},
  bitacora:{g:'Configuración',t:'Bitácora',d:'Quién hizo qué y cuándo: entradas, ventas, cambios de precio, anulaciones.'},
  respaldo:{g:'Configuración',t:'Respaldo',d:'Descarga una copia de todos los datos o restaura una anterior.'},
  ayuda:{g:'Configuración',t:'Guía de uso',d:'Cómo funciona cada parte del sistema, paso a paso.'}};
@@ -560,6 +565,7 @@ inicio(){if(S.simple===false)return V.inicioFull();const c=S.cfg;const ts=Object
   ${T('hgo','resumen',ic('resumen'),'¿Cuánto gané?','Ventas y ganancia')}
   ${T('hgo','existencias',ic('existencias'),'¿Cuánto hay?','Existencias')}
   ${T('hgo','usuarios',ic('usuarios'),'Vendedores','PIN y cajas')}
+  ${PK_OK?T('hgo','faceid',ic('faceid'),'Face ID','Entrar sin PIN'):''}
   </div><button class="btn gh full wbig" style="margin-top:16px" data-act="fullmenu">Ver todas las opciones</button>`},
 inicioFull(){const c=S.cfg;const ts=Object.values(S.vdocs).filter(d=>d.fecha===today()).flatMap(d=>d.items||[]).filter(s=>!S.anul[s.id]);
   const tot=ts.reduce((a,s)=>a+s.total,0),isv=ts.reduce((a,s)=>a+s.isv,0);const low=lowList();
@@ -609,7 +615,7 @@ vendedores(){return tbl(['Nombre','Punto de emisión','>Próxima factura','Estad
   +`<p class="mut" style="font-size:14px">El vendedor solo vende, factura y hace su cierre de caja. No ve costos ni cambia precios. Cada uno tiene su propio correlativo de facturas.</p>`},
 clientes(){const A=S.A;const q=(S.cq||'').toLowerCase();const cs=S.clis.filter(c=>!q||(c.n+' '+(c.rtn||'')+' '+(c.emp||'')).toLowerCase().includes(q)).sort((a,b)=>String(a.n).localeCompare(b.n));
   return `<input type="search" data-bind="cq" value="${esc(S.cq||'')}" placeholder="Buscar por nombre o RTN" style="margin-bottom:12px">`+tbl(['Cliente','RTN','Teléfono','>Facturas en el periodo','>Total'],cs.map(c=>`<tr class="click" data-act="cedit" data-id="${esc(c.id)}"><td><b class="w6">${esc(c.n)}</b>${c.emp?'<br><span class="mut">'+esc(c.emp)+'</span>':''}</td><td class="num">${esc(c.rtn||'')}</td><td>${esc(c.tel||'')}</td><td class="n">${A.cli[c.rtn]?.f||0}</td><td class="n">${fm(A.cli[c.rtn]?.t||0)}</td></tr>`),'Aún no hay clientes. Se agregan solos cuando el vendedor factura con RTN, o créalos aquí.')},
-ajustes(){return vAjustes()},usuarios(){return vUsuarios()},bitacora(){return vBitacora()},respaldo(){return vRespaldo()},
+ajustes(){return vAjustes()},usuarios(){return vUsuarios()},faceid(){return vFaceid()},bitacora(){return vBitacora()},respaldo(){return vRespaldo()},
 ayuda(){const st=(t,b)=>`<div class="panel help"><h2>${t}</h2>${b}</div>`;
   return `<div class="cols" style="margin-top:0">${st('Para la vendedora',`<ol><li>Abre el enlace, toca su nombre y escribe su PIN.</li><li>En <b>Vender</b> toca los productos o usa <b>Escanear</b> para el código de barras. Cada toque suma uno.</li><li>Toca <b>Cobrar</b>: revisa cantidades, escribe el cliente y el RTN si lo pide, y elige con o sin ISV.</li><li>Elige la forma de pago. En efectivo el sistema calcula el cambio.</li><li>Envía la factura por WhatsApp o cópiala.</li><li>Al final del turno, en <b>Cierre</b>, cuenta el efectivo y guárdalo.</li></ol>`)}
   ${st('Para administración',`<ol><li><b>Configuración</b>: llena RTN, CAI, rango y fecha límite. Cambia el PIN.</li><li><b>Catálogo</b>: crea los productos con foto o ícono, código de barras, precio, costo e impuesto.</li><li><b>Inventario</b>: activa el control en los productos que se cuentan y registra cada compra como entrada.</li><li><b>Personas</b>: crea un vendedor por persona, cada uno con su PIN.</li><li><b>Informes</b>: revisa ventas, utilidad e ISV por día, producto, categoría o vendedor.</li><li><b>Ventas</b>: anula facturas con motivo y revisa los cierres de caja.</li></ol>`)}</div>
@@ -813,6 +819,34 @@ async function pickSave(id){const mode=S.pick.mode;const p=S.prods.find(x=>x.id=
   if(mode==='precio'){if(await w(()=>db.doc('productos/'+id).update({p:r2(v)}))){appLog('cambio_precio',p.n+': '+fm(p.p)+' → '+fm(v));doneSheet('Precio guardado',`${esc(p.n)}: <b>${fm(v)}</b>`,'Cambiar otro precio')}}
   else{const d=await applyMov(id,'entrada',r2(v),'Llegó mercadería');if(d!==false)doneSheet('Mercadería registrada',`${esc(p.n)}: ahora hay <b>${d}</b>`,'Registrar otro producto')}}
 
+/* ---------- Face ID / huella (passkeys) ---------- */
+const PK_OK=!!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext);
+const b2u=buf=>{let s='';const b=new Uint8Array(buf);for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const u2b=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';const x=atob(s),u=new Uint8Array(x.length);for(let i=0;i<x.length;i++)u[i]=x.charCodeAt(i);return u.buffer};
+const FACE=isIOS||/Macintosh/.test(UA)?'Face ID':'Face ID o huella';
+const devName=()=>/iPhone/.test(UA)?'iPhone':/iPad/.test(UA)?'iPad':/Android/.test(UA)?'Teléfono Android':/Macintosh/.test(UA)?'Mac':'Computadora';
+async function pkAvailable(){try{return PK_OK&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()}catch(e){return false}}
+async function faceRegister(){const o=await api('POST','/api/passkey/register/options',{});
+  const cred=await navigator.credentials.create({publicKey:{challenge:u2b(o.challenge),rp:{name:'Caja y Facturación',id:location.hostname},user:{id:u2b(o.user.id),name:o.user.name,displayName:o.user.displayName},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',requireResidentKey:true,userVerification:'required'},
+    excludeCredentials:(o.exclude||[]).map(id=>({type:'public-key',id:u2b(id)})),timeout:60000,attestation:'none'}});
+  const r=cred.response;if(!r.getPublicKey)throw new Error('Este navegador no permite activar '+FACE+'. Actualice el teléfono.');
+  await api('POST','/api/passkey/register',{id:cred.id,publicKey:b2u(r.getPublicKey()),alg:r.getPublicKeyAlgorithm(),clientDataJSON:b2u(r.clientDataJSON),nombre:devName()});
+  ls.set('caja.pk.'+SES.usuario.id,1);ls.set('caja.pkAny',1)}
+async function faceLogin(){const o=await api('POST','/api/passkey/login/options',{});
+  const cred=await navigator.credentials.get({publicKey:{challenge:u2b(o.challenge),rpId:location.hostname,userVerification:'required',timeout:60000}});
+  const r=cred.response;return api('POST','/api/passkey/login',{id:cred.id,clientDataJSON:b2u(r.clientDataJSON),authenticatorData:b2u(r.authenticatorData),signature:b2u(r.signature)})}
+const pkErr=e=>e&&e.name==='NotAllowedError'?'Se canceló. Puede intentarlo otra vez o entrar con su PIN.':e&&e.name==='InvalidStateError'?FACE+' ya está activado en este teléfono.':(e&&e.message)||'No se pudo usar '+FACE+'.';
+async function offerFace(){if(!SES||ls.get('caja.pk.'+SES.usuario.id)||ls.get('caja.pkNo.'+SES.usuario.id)||!(await pkAvailable()))return false;
+  sheet(`<div class="wz wdone"><div class="fid">${FIDSVG}</div><h2 style="text-align:center">¿Entrar con ${FACE} la próxima vez?</h2><p class="wh" style="text-align:center">Así no tiene que escribir su PIN. El PIN sigue sirviendo por si acaso.</p>
+  <div id="fiderr" class="lerr" style="text-align:center"></div><button class="btn acc full wbig" data-act="fidon">Sí, activar ${FACE}</button><button class="btn gh full wbig" style="margin-top:10px" data-act="fidno">Ahora no</button></div>`);return true}
+const FIDSVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M9 9v1.5 M15 9v1.5 M12 9v4h-1 M9 15.5c1.8 1.4 4.2 1.4 6 0"/></svg>';
+async function loadPks(){if(S.pkLoad)return;S.pkLoad=1;try{S.pks=(await api('GET','/api/passkeys')).passkeys}catch(e){S.pks=S.pks||[];S.pkErr=e.net?'Sin conexión.':e.message}S.pkLoad=0;render()}
+function vFaceid(){if(!Array.isArray(S.pks)){loadPks();return '<p class="mut">Cargando…</p>'}const here=!!ls.get('caja.pk.'+SES.usuario.id);
+  return `<div class="panel" style="max-width:640px"><div class="row"><div class="fid sm">${FIDSVG}</div><div class="sp"><b style="font-size:18px">${here?FACE+' activado en este teléfono':FACE+' no está activado en este teléfono'}</b><p class="mut" style="margin:2px 0 0">Para entrar sin escribir el PIN. Cada persona lo activa en su propio teléfono.</p></div></div>
+  ${PK_OK?`<button class="btn ${here?'gh':'acc'} full wbig" style="margin-top:14px" data-act="fidon">${here?'Activar otra vez':'Activar '+FACE}</button>`:'<p class="note">Este navegador no permite '+FACE+'.</p>'}<div id="fiderr" class="lerr"></div></div>
+  <h2 style="margin-top:20px">Mis teléfonos con ${FACE}</h2>`+tbl(['Teléfono','Activado','Último uso',''],S.pks.map(k=>`<tr><td><b class="w6">${esc(k.nombre||'Teléfono')}</b></td><td>${fdate(dstr(k.creado))}</td><td>${k.ultimo_uso?fdate(dstr(k.ultimo_uso))+' '+hora(k.ultimo_uso):'—'}</td><td><button class="btn sm gh" data-act="fiddel" data-id="${esc(k.id)}">Quitar</button></td></tr>`),'Todavía no ha activado '+FACE+' en ningún teléfono.')}
+
 /* ---------- acciones ---------- */
 function addToCart(p,price){const pr=price??+p.p;const l=S.cart.find(x=>x.id===p.id&&x.p===pr);if(l)l.q++;else S.cart.push({id:p.id,n:p.n,cat:p.cat||'General',p:pr,c:+p.c||0,t:+p.t||0,q:1});render()}
 function logout(b){const open=S.cart.length||SY.pend.length;if(open&&b&&!b.dataset.sure){b.dataset.sure='1';b.textContent=S.cart.length?'Hay una venta abierta: toca otra vez':'Hay '+SY.pend.length+' cambios sin subir: toca otra vez';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;render()}},4000);return}appLog('logout');endSession()}
@@ -846,9 +880,13 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='pkagain')pickSheet(S.pick.mode);
   else if(A==='pksave')pickSave(id);
   else if(A==='pkm'||A==='pkp1'){const v=$('#pkv');v.value=Math.max(1,(+v.value||0)+(A==='pkp1'?1:-1))}
-  else if(A==='hgo'){if(k==='facturas'||k==='resumen')setPreset('hoy');S.tab=k;if(k==='usuarios')S.users=null;render();scrollTo(0,0)}
+  else if(A==='hgo'){if(k==='facturas'||k==='resumen')setPreset('hoy');S.tab=k;if(k==='usuarios')S.users=null;if(k==='faceid')S.pks=null;render();scrollTo(0,0)}
   else if(A==='fullmenu'){S.simple=false;ls.set('caja.simple',0);render()}
   else if(A==='simplemenu'){S.simple=true;ls.set('caja.simple',1);S.tab='inicio';render();scrollTo(0,0)}
+  else if(A==='fidlogin'){S.busy=true;render();try{const r=await faceLogin();S.busy=false;finishLogin(r,false)}catch(err){S.busy=false;render();const le=$('#lerr');if(le)le.textContent=err.net?'Sin conexión: necesita internet para entrar.':pkErr(err)}}
+  else if(A==='fidon'){const e=$('#fiderr');try{await faceRegister();S.pks=null;sheet(`<div class="wz wdone"><div class="fid">${FIDSVG}</div><h2 style="text-align:center">Listo: ${FACE} activado</h2><p class="wh" style="text-align:center">La próxima vez toque «Entrar con ${FACE}».</p><button class="btn acc full wbig" data-act="close">Continuar</button></div>`);render()}catch(err){if(e)e.textContent=err.net?'Necesita internet para activarlo.':pkErr(err)}}
+  else if(A==='fidno'){ls.set('caja.pkNo.'+SES.usuario.id,1);sheet('')}
+  else if(A==='fiddel'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='¿Seguro? Toque otra vez';return}try{await api('DELETE','/api/passkeys/'+encodeURIComponent(id));S.pks=null;render();toast('Quitado')}catch(err){toast(err.message)}}
   else if(A==='setupon'){S.setupMode=true;render()}
   else if(A==='setupoff'){S.setupMode=false;render()}
   else if(A==='doinstall'){if(BIP){BIP.prompt();const c=await BIP.userChoice.catch(()=>({}));if(c&&c.outcome==='accepted'){ls.set('caja.inst',1);sheet('')}BIP=null}}
@@ -877,7 +915,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='cierre'){const me=S.me,d=S.vdocs[today()+'_'+me.id];const ef=r2((d?.items||[]).filter(s=>!S.anul[s.id]&&s.met==='efectivo').reduce((a,s)=>a+s.total,0));
     const cont=r2(+($('#cont').value||'').replace(',','.'));if(!$('#cont').value){toast('Escribe el efectivo contado');return}
     const vn=(S.vends.find(v=>v.id===me.id)||{}).n||'';if(await w(()=>db.doc('cierres/'+today()+'_'+me.id).set({fecha:today(),vid:me.id,vn,esp:ef,cont,dif:r2(cont-ef),ts:Date.now(),nota:$('#cn').value.trim()}))){appLog('cierre_caja',fm(cont)+' contado, diferencia '+fm(cont-ef));toast(Math.abs(cont-ef)<.01?'Cierre guardado: caja cuadrada':'Cierre guardado: diferencia de '+fm(cont-ef));sheet('');S.vtab='vender';render()}}
-  else if(A==='tab'){S.tab=k;if(k==='usuarios')S.users=null;if(k==='bitacora')S.logs=null;sheet('');render();scrollTo(0,0)}
+  else if(A==='tab'){S.tab=k;if(k==='usuarios')S.users=null;if(k==='bitacora')S.logs=null;if(k==='faceid')S.pks=null;sheet('');render();scrollTo(0,0)}
   else if(A==='vtab'){S.vtab=k;render();scrollTo(0,0)}
   else if(A==='menu'){sheet(`<div class="shh"><h2>Secciones</h2>${closeBtn}</div>${navHtml()}`)}
   else if(A==='catren'){sheet(`<div class="shh"><h2>Renombrar categoría</h2>${closeBtn}</div><form data-form="cat" data-k="${esc(k)}"><label for="cnn">Nuevo nombre para «${esc(k)}»</label><input id="cnn" required value="${esc(k)}"><div style="height:12px"></div><button class="btn acc full">Guardar</button></form>`)}
