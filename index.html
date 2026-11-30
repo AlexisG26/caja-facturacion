@@ -169,6 +169,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--ln2)}
 .plist{margin-top:12px;display:grid;gap:8px}.plist button{display:flex;gap:12px;align-items:center;text-align:left;padding:10px 12px;min-height:68px;background:var(--pn);border:1px solid var(--ln);border-radius:12px}
 .plist .pi{width:52px;height:44px;border-radius:8px;display:grid;place-items:center;color:#fff;overflow:hidden;flex:none}.plist .pi svg{width:26px}.plist .pi img{width:100%;height:100%;object-fit:cover}
 .plist b{display:block;font-size:18px}.plist small{font-size:16px;color:var(--mut)}
+.wz .wfile{display:flex;align-items:center;justify-content:center;cursor:pointer;min-height:60px}.wz label.btn.gh{color:var(--ink)}.wlink{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:10px}.wdanger b{color:var(--acc)}
 .wz label.btn{color:var(--bg);font-size:19px;margin-top:6px}.wdone{padding:10px 0}.wdone .wprev{margin:10px auto}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:60;font-weight:600;max-width:90vw}
 .adm{display:grid;gap:28px}.menu{margin-right:2px}
@@ -553,6 +554,8 @@ inicio(){if(S.simple===false)return V.inicioFull();const c=S.cfg;const ts=Object
   ${T('wizgo','','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14 M5 12h14"/></svg>','Agregar producto','Paso a paso')}
   ${T('pickgo','precio','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z M7.5 7.5h.01"/></svg>','Cambiar un precio','Busque el producto')}
   ${T('pickgo','stock',ic('movimientos'),'Llegó mercadería','Sumar al inventario')}
+  ${T('pickgo','foto','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg>','Cambiar foto','Cámara, galería o internet')}
+  ${T('pickgo','quitar','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"/></svg>','Quitar un producto','Ocultar o borrar')}
   ${T('hgo','facturas',ic('facturas'),'Ventas de hoy','Ver y reenviar facturas')}
   ${T('hgo','resumen',ic('resumen'),'¿Cuánto gané?','Ventas y ganancia')}
   ${T('hgo','existencias',ic('existencias'),'¿Cuánto hay?','Existencias')}
@@ -742,10 +745,7 @@ function wiz(err){const W=S.wz,st=WSTEPS[W.i],d=W.d,n=WSTEPS.length;const cats=[
   if(st==='costo')body=`<div class="wmoney"><span>L</span><input id="wc" class="winp" inputmode="decimal" value="${esc(d.c)}" placeholder="0.00" enterkeyhint="next"></div><p class="wh">Sirve para saber cuánto gana. Si no lo sabe, déjelo vacío y toque «Siguiente».</p>`;
   if(st==='impuesto')body=big('wt','15','Sí, ISV 15%',+d.t===15,'La mayoría de productos')+big('wt','0','No, es exento',+d.t===0,'Canasta básica, algunos alimentos')+big('wt','18','ISV 18%',+d.t===18,'Cervezas, licores y cigarrillos');
   if(st==='categoria')body=`<div class="wgrid">${cats.map(c=>big('wc2',c,esc(c),d.cat===c)).join('')}</div><label for="wcat">O escriba un grupo nuevo</label><input id="wcat" class="winp" value="${cats.includes(d.cat)?'':esc(d.cat)}" placeholder="Ej.: Snacks">`;
-  if(st==='foto')body=`<div class="wprev" style="background:${esc(d.col)}">${d.foto?`<img src="${esc(d.foto)}" alt="">`:svgI(d.ico)}</div>
-    <label class="btn full wbig" style="display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer">Tomar foto<input type="file" id="wfoto" accept="image/*" capture="environment" hidden></label>
-    <p class="wh">O toque un dibujo:</p><div class="icons">${Object.keys(ICONS).map(k=>`<button type="button" data-act="wico" data-k="${k}" class="${!d.foto&&d.ico===k?'on':''}" aria-label="${k}">${svgI(k)}</button>`).join('')}</div>
-    <p class="wh">Color:</p><div class="colors">${COLS.map(c=>`<button type="button" data-act="wcol" data-k="${c}" class="${d.col===c?'on':''}" style="background:${c}" aria-label="Color"></button>`).join('')}</div>`;
+  if(st==='foto')body=photoBlock(d);
   if(st==='inventario')body=big('winv','1','Sí, llevar la cuenta',d.inv,'Se descuenta solo con cada venta')+big('winv','0','No',!d.inv,'Para servicios o comida preparada')+(d.inv?`<label for="wsb">¿Cuántas hay ahora?</label><input id="wsb" class="winp" inputmode="numeric" value="${esc(d.sb)}" placeholder="0">`:'');
   if(st==='resumen')body=`<div class="wsum"><div class="wprev" style="background:${esc(d.col)}">${d.foto?`<img src="${esc(d.foto)}" alt="">`:svgI(d.ico)}</div><div><b style="font-size:22px">${esc(d.n)}</b><div style="font-size:26px;font-weight:800">${fm(+String(d.p).replace(',','.')||0)}</div></div></div>
     <dl class="wdl"><dt>Le cuesta</dt><dd>${d.c?fm(+String(d.c).replace(',','.')||0):'—'}</dd><dt>Impuesto</dt><dd>${+d.t?'ISV '+d.t+'%':'Exento'}</dd><dt>Grupo</dt><dd>${esc(d.cat)}</dd><dt>Código</dt><dd>${esc(d.cod||'Sin código')}</dd><dt>Existencia</dt><dd>${d.inv?(+d.sb||0)+' unidades':'No se cuenta'}</dd></dl>
@@ -755,34 +755,63 @@ function wiz(err){const W=S.wz,st=WSTEPS[W.i],d=W.d,n=WSTEPS.length;const cats=[
     <div class="wnav">${W.i?'<button class="btn gh wbig" data-act="wback">Atrás</button>':''}<button class="btn acc wbig sp" data-act="${st==='resumen'?'wsave':'wnext'}">${st==='resumen'?'Guardar producto':st==='codigo'&&!d.cod?'No tiene · Siguiente':'Siguiente'}</button></div></div>`);
   const f=$('.wz .winp');if(f)setTimeout(()=>f.focus(),60);
   for(const e of document.querySelectorAll('.wz .winp'))e.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();document.querySelector('[data-act=wnext],[data-act=wsave]')?.click()}};
-  const ff=$('#wfoto');if(ff)ff.onchange=e=>{const fl=e.target.files[0];if(fl)shrink(fl).then(u=>{d.foto=u;wiz()}).catch(()=>toast('No se pudo leer la foto'))};
+  if(st==='foto')bindPhoto(d,()=>wiz());
   const wc=$('#wcat');if(wc)wc.oninput=()=>{for(const x of document.querySelectorAll('[data-act=wc2]'))x.classList.remove('on')}}
 async function wizFinish(){const d=S.wz.d;const P=x=>r2(+String(x).replace(',','.')||0);
   const doc={cod:d.cod,n:d.n,p:P(d.p),c:P(d.c),cat:d.cat||'General',t:+d.t,ico:d.ico,col:d.col,foto:d.foto,inv:!!d.inv,min:d.inv?5:0,var:false,act:true,o:S.prods.length,sb:d.inv?P(d.sb):0,sts:Date.now()};
   if(await w(()=>db.collection('productos').doc().set(doc))){
     sheet(`<div class="wz wdone"><div class="wprev" style="background:${esc(d.col)};margin:10px auto">${d.foto?`<img src="${esc(d.foto)}" alt="">`:svgI(d.ico)}</div><h2 style="text-align:center">¡Listo! «${esc(d.n)}» ya está en la caja</h2>
     <button class="btn acc full wbig" data-act="wnew">Agregar otro producto</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">Terminar</button></div>`)}}
-/* cambiar precio y llegó mercadería: elegir producto → un dato → guardar */
+/* bloque de foto: cámara, galería, internet (enlace o pegar) o dibujo */
+function photoBlock(d){const q=encodeURIComponent((d.n||'')+' producto');
+  return `<div class="wprev" style="background:${esc(d.col)}">${d.foto?`<img src="${esc(d.foto)}" alt="">`:svgI(d.ico)}</div>
+  <div class="g2"><label class="btn wbig wfile">Tomar foto<input type="file" class="phin" accept="image/*" capture="environment" hidden></label><label class="btn gh wbig wfile">De la galería<input type="file" class="phin" accept="image/*" hidden></label></div>
+  <a class="btn gh full wbig wlink" href="https://www.google.com/search?tbm=isch&q=${q}" target="_blank" rel="noopener">Buscar foto en internet</a>
+  <p class="wh">En internet: mantenga presionada la foto, toque <b>«Copiar dirección de imagen»</b> (o «Copiar imagen»), vuelva aquí y péguela abajo.</p>
+  <div class="srow"><input id="phurl" class="winp" style="font-size:18px" placeholder="Pegue aquí" autocomplete="off"><button type="button" class="scanb" data-act="phurl">Usar</button></div><div id="pherr" class="lerr"></div>
+  <p class="wh">O toque un dibujo:</p><div class="icons">${Object.keys(ICONS).map(k=>`<button type="button" data-act="phico" data-k="${k}" class="${!d.foto&&d.ico===k?'on':''}" aria-label="${k}">${svgI(k)}</button>`).join('')}</div>
+  <p class="wh">Color:</p><div class="colors">${COLS.map(c=>`<button type="button" data-act="phcol" data-k="${c}" class="${d.col===c?'on':''}" style="background:${c}" aria-label="Color"></button>`).join('')}</div>`}
+let PH=null;
+function bindPhoto(d,again){PH={d,again};
+  for(const i of document.querySelectorAll('.phin'))i.onchange=e=>{const f=e.target.files[0];if(f)shrink(f).then(u=>{d.foto=u;again()}).catch(()=>toast('No se pudo leer la foto'))};
+  const u=$('#phurl');if(u)u.onpaste=e=>{const it=[...(e.clipboardData?.items||[])].find(x=>x.type.startsWith('image/'));if(it){e.preventDefault();const f=it.getAsFile();shrink(f).then(x=>{d.foto=x;again();toast('Foto pegada')}).catch(()=>toast('No se pudo leer la imagen'))}else setTimeout(()=>{if(/^https?:\/\//.test(u.value.trim()))photoFromUrl(u.value.trim())},50)}}
+async function photoFromUrl(link){const er=$('#pherr');if(er)er.textContent='Descargando la foto…';
+  try{let r;try{r=await fetch(API+'/api/img?u='+encodeURIComponent(link),{headers:{Authorization:'Bearer '+SES.token}})}catch(e){throw new Error('Necesita internet para traer la foto.')}
+    if(!r.ok){let j={};try{j=await r.json()}catch(e){}throw new Error(j.error||'No se pudo traer la foto.')}
+    const u=await shrink(await r.blob());PH.d.foto=u;PH.again();toast('Foto lista')}catch(e){const x=$('#pherr');if(x)x.textContent=e.message||'No se pudo traer la foto.'}}
+const PICKT={precio:['Cambiar un precio','¿A qué producto le cambia el precio?'],stock:['Llegó mercadería','¿Qué producto llegó?'],foto:['Cambiar foto','¿A qué producto le cambia la foto?'],quitar:['Quitar un producto','¿Qué producto quiere quitar?']};
 function pickSheet(mode){S.pick={mode,q:S.pick?.mode===mode?S.pick.q:''};const q=S.pick.q.toLowerCase();
-  const ps=S.prods.filter(p=>(mode!=='stock'||p.inv)&&(!q||(p.n+' '+(p.cod||'')).toLowerCase().includes(q)));
-  sheet(`<div class="wz"><div class="wtop"><span>${mode==='precio'?'Cambiar un precio':'Llegó mercadería'}</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div>
-  <h2>${mode==='precio'?'¿A qué producto le cambia el precio?':'¿Qué producto llegó?'}</h2>
-  <div class="srow"><input id="pkq" class="winp" style="font-size:20px" placeholder="Buscar" value="${esc(S.pick.q)}"><button class="scanb" data-act="scan" data-k="${mode==='precio'?'pkp':'pks'}">${SCAN}</button></div>
-  <div class="plist">${ps.map(p=>`<button data-act="pk1" data-id="${esc(p.id)}"><span class="pi" style="background:${esc(COLS.includes(p.col)?p.col:COLS[1])}">${p.foto&&String(p.foto).startsWith('data:image/')?`<img src="${esc(p.foto)}" alt="">`:svgI(p.ico)}</span><span class="sp"><b>${esc(p.n)}</b><small>${mode==='precio'?fm(p.p):'Hay '+stockOf(p)}</small></span><span class="mut">›</span></button>`).join('')||'<p class="empty">No hay productos que coincidan.</p>'}</div></div>`);
+  const ps=S.prods.filter(p=>(mode!=='stock'||p.inv)&&(mode==='quitar'||p.act!==false)&&(!q||(p.n+' '+(p.cod||'')).toLowerCase().includes(q)));
+  const sub=p=>mode==='precio'?fm(p.p):mode==='stock'?'Hay '+stockOf(p):p.act===false?'Oculto en la caja':(p.cat||'General');
+  sheet(`<div class="wz"><div class="wtop"><span>${PICKT[mode][0]}</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div>
+  <h2>${PICKT[mode][1]}</h2>
+  <div class="srow"><input id="pkq" class="winp" style="font-size:20px" placeholder="Buscar" value="${esc(S.pick.q)}"><button class="scanb" data-act="scan" data-k="pk-${mode}">${SCAN}</button></div>
+  <div class="plist">${ps.map(p=>`<button data-act="pk1" data-id="${esc(p.id)}"><span class="pi" style="background:${esc(COLS.includes(p.col)?p.col:COLS[1])}">${p.foto&&String(p.foto).startsWith('data:image/')?`<img src="${esc(p.foto)}" alt="">`:svgI(p.ico)}</span><span class="sp"><b>${esc(p.n)}</b><small>${esc(sub(p))}</small></span><span class="mut">›</span></button>`).join('')||'<p class="empty">No hay productos que coincidan.</p>'}</div></div>`);
   const i=$('#pkq');i.oninput=()=>{S.pick.q=i.value;const pos=i.selectionStart;pickSheet(mode);const n=$('#pkq');n.focus();n.setSelectionRange(pos,pos)}}
-function pickOne(id){const p=S.prods.find(x=>x.id===id);if(!p)return;const mode=S.pick.mode;
-  sheet(`<div class="wz"><div class="wtop"><span>${mode==='precio'?'Cambiar precio':'Llegó mercadería'}</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div>
-  <div class="wsum"><div class="wprev" style="background:${esc(COLS.includes(p.col)?p.col:COLS[1])}">${p.foto&&String(p.foto).startsWith('data:image/')?`<img src="${esc(p.foto)}" alt="">`:svgI(p.ico)}</div><div><b style="font-size:22px">${esc(p.n)}</b><div class="mut">${mode==='precio'?'Precio actual '+fm(p.p):'Hay '+stockOf(p)+' ahora'}</div></div></div>
+const pimg=p=>`<div class="wprev" style="background:${esc(COLS.includes(p.col)?p.col:COLS[1])}">${p.foto&&String(p.foto).startsWith('data:image/')?`<img src="${esc(p.foto)}" alt="">`:svgI(p.ico)}</div>`;
+function pickOne(id){const p=S.prods.find(x=>x.id===id);if(!p)return;const mode=S.pick.mode;const top=`<div class="wtop"><span>${PICKT[mode][0]}</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div>`;
+  const head=(extra)=>`<div class="wsum">${pimg(p)}<div><b style="font-size:22px">${esc(p.n)}</b><div class="mut">${extra}</div></div></div>`;
+  const nav=(lbl='Guardar')=>`<div class="lerr" id="pkerr"></div><div class="wnav"><button class="btn gh wbig" data-act="pkback">Atrás</button><button class="btn acc wbig sp" data-act="pksave" data-id="${esc(id)}">${lbl}</button></div>`;
+  if(mode==='foto'){if(!S.pf||S.pf.id!==id)S.pf={id,n:p.n,foto:p.foto||'',ico:p.ico||'caja',col:COLS.includes(p.col)?p.col:COLS[0]};
+    sheet(`<div class="wz">${top}<h2>Foto de «${esc(p.n)}»</h2>${photoBlock(S.pf)}${nav('Guardar foto')}</div>`);bindPhoto(S.pf,()=>pickOne(id));return}
+  if(mode==='quitar'){sheet(`<div class="wz">${top}${head(p.act===false?'Ahora está oculto en la caja':'Precio '+fm(p.p))}<h2>¿Qué quiere hacer?</h2>
+    ${p.act===false?`<button class="wopt" data-act="qmostrar" data-id="${esc(id)}"><b>Volver a mostrarlo en la caja</b><span>Ya hay otra vez</span></button>`:`<button class="wopt" data-act="qocultar" data-id="${esc(id)}"><b>Se acabó por ahora: ocultarlo</b><span>No aparece en la caja. Lo puede volver a mostrar cuando llegue.</span></button>`}
+    <button class="wopt wdanger" data-act="qborrar" data-id="${esc(id)}"><b>Ya no lo vendo: borrarlo</b><span>Se quita para siempre. Las ventas anteriores no se borran.</span></button>
+    <div class="wnav"><button class="btn gh wbig full" data-act="pkback">Atrás</button></div></div>`);return}
+  sheet(`<div class="wz">${top}${head(mode==='precio'?'Precio actual '+fm(p.p):'Hay '+stockOf(p)+' ahora')}
   <h2>${mode==='precio'?'Nuevo precio':'¿Cuántas llegaron?'}</h2>
   ${mode==='precio'?`<div class="wmoney"><span>L</span><input id="pkv" class="winp" inputmode="decimal" value="${esc(p.p)}"></div>`:`<div class="wqty"><button data-act="pkm" aria-label="Menos">−</button><input id="pkv" class="winp" inputmode="numeric" value="1"><button data-act="pkp1" aria-label="Más">+</button></div>`}
-  <div class="lerr" id="pkerr"></div><div class="wnav"><button class="btn gh wbig" data-act="pkback">Atrás</button><button class="btn acc wbig sp" data-act="pksave" data-id="${esc(id)}">Guardar</button></div></div>`);
+  ${nav()}</div>`);
   const v=$('#pkv');setTimeout(()=>{v.focus();v.select()},60);v.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('[data-act=pksave]').click()}}}
+const doneSheet=(t,msg,again)=>sheet(`<div class="wz wdone"><h2 style="text-align:center">${t}</h2><p style="text-align:center;font-size:20px">${msg}</p><button class="btn acc full wbig" data-act="pkagain">${again}</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">Terminar</button></div>`);
 async function applyMov(id,tipo,q,nota){const p=S.prods.find(x=>x.id===id);if(!p)return false;const antes=stockOf(p);const despues=r2(tipo==='entrada'?antes+q:tipo==='salida'?antes-q:q);const now=Date.now();
   const ok=await w(async()=>{await db.doc('productos/'+id).update({sb:despues,sts:now});await db.collection('movs').add({ts:now,fecha:today(),pid:id,pn:p.n,tipo,q,antes,despues,nota:nota||''})});return ok?despues:false}
-async function pickSave(id){const mode=S.pick.mode,v=+String($('#pkv').value).replace(',','.');const p=S.prods.find(x=>x.id===id);
+async function pickSave(id){const mode=S.pick.mode;const p=S.prods.find(x=>x.id===id);if(!p)return;
+  if(mode==='foto'){if(await w(()=>db.doc('productos/'+id).update({foto:S.pf.foto,ico:S.pf.ico,col:S.pf.col})))doneSheet('Foto guardada',esc(p.n),'Cambiar otra foto');return}
+  const v=+String($('#pkv').value).replace(',','.');
   if(!(v>0)){$('#pkerr').textContent=mode==='precio'?'Escriba un precio mayor que cero.':'Escriba cuántas llegaron.';return}
-  if(mode==='precio'){if(await w(()=>db.doc('productos/'+id).update({p:r2(v)}))){appLog('cambio_precio',p.n+': '+fm(p.p)+' → '+fm(v));sheet(`<div class="wz wdone"><h2 style="text-align:center">Precio guardado</h2><p style="text-align:center;font-size:20px">${esc(p.n)}: <b>${fm(v)}</b></p><button class="btn acc full wbig" data-act="pkagain">Cambiar otro precio</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">Terminar</button></div>`)}}
-  else{const d=await applyMov(id,'entrada',r2(v),'Llegó mercadería');if(d!==false)sheet(`<div class="wz wdone"><h2 style="text-align:center">Mercadería registrada</h2><p style="text-align:center;font-size:20px">${esc(p.n)}: ahora hay <b>${d}</b></p><button class="btn acc full wbig" data-act="pkagain">Registrar otro producto</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">Terminar</button></div>`)}}
+  if(mode==='precio'){if(await w(()=>db.doc('productos/'+id).update({p:r2(v)}))){appLog('cambio_precio',p.n+': '+fm(p.p)+' → '+fm(v));doneSheet('Precio guardado',`${esc(p.n)}: <b>${fm(v)}</b>`,'Cambiar otro precio')}}
+  else{const d=await applyMov(id,'entrada',r2(v),'Llegó mercadería');if(d!==false)doneSheet('Mercadería registrada',`${esc(p.n)}: ahora hay <b>${d}</b>`,'Registrar otro producto')}}
 
 /* ---------- acciones ---------- */
 function addToCart(p,price){const pr=price??+p.p;const l=S.cart.find(x=>x.id===p.id&&x.p===pr);if(l)l.q++;else S.cart.push({id:p.id,n:p.n,cat:p.cat||'General',p:pr,c:+p.c||0,t:+p.t||0,q:1});render()}
@@ -804,11 +833,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='wsave')wizFinish();
   else if(A==='wt'){S.wz.d.t=+k;wiz()}
   else if(A==='wc2'){S.wz.d.cat=k;wiz()}
-  else if(A==='wico'){S.wz.d.ico=k;S.wz.d.foto='';wiz()}
-  else if(A==='wcol'){S.wz.d.col=k;wiz()}
+  else if(A==='phico'){if(PH){PH.d.ico=k;PH.d.foto='';PH.again()}}
+  else if(A==='phcol'){if(PH){PH.d.col=k;PH.again()}}
+  else if(A==='phurl'){const u=($('#phurl')?.value||'').trim();if(!/^https?:\/\//.test(u)){const e=$('#pherr');if(e)e.textContent='Pegue un enlace que empiece con https://';}else photoFromUrl(u)}
+  else if(A==='qocultar'||A==='qmostrar'){const p=S.prods.find(x=>x.id===id);if(p&&await w(()=>db.doc('productos/'+id).update({act:A==='qmostrar'})))doneSheet(A==='qmostrar'?'Otra vez en la caja':'Producto ocultado',esc(p.n)+(A==='qmostrar'?' ya aparece en la caja.':' ya no aparece en la caja.'),'Quitar otro producto')}
+  else if(A==='qborrar'){const p=S.prods.find(x=>x.id===id);if(!p)return;sheet(`<div class="wz"><div class="wtop"><span>Quitar un producto</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div><div class="wsum">${pimg(p)}<div><b style="font-size:22px">${esc(p.n)}</b></div></div><h2>¿Seguro que quiere borrar «${esc(p.n)}» para siempre?</h2><p class="wh">Ya no va a aparecer en la caja ni en la lista de productos. Las ventas que ya se hicieron no se borran.</p><button class="btn acc full wbig" data-act="qsi" data-id="${esc(id)}">Sí, borrarlo</button><button class="btn gh full wbig" style="margin-top:10px" data-act="pkback">No, volver</button></div>`)}
+  else if(A==='qsi'){const p=S.prods.find(x=>x.id===id);if(p&&await w(()=>db.doc('productos/'+id).delete())){appLog('borrar_producto',p.n);doneSheet('Producto borrado',esc(p.n)+' ya no está en la caja.','Quitar otro producto')}}
   else if(A==='winv'){wizSave();S.wz.d.inv=k==='1';wiz()}
   else if(A==='pickgo'){S.pick=null;pickSheet(k)}
-  else if(A==='pk1')pickOne(id);
+  else if(A==='pk1'){S.pf=null;pickOne(id)}
   else if(A==='pkback')pickSheet(S.pick.mode);
   else if(A==='pkagain')pickSheet(S.pick.mode);
   else if(A==='pksave')pickSave(id);
@@ -906,7 +939,7 @@ async function decode(file){
 function scanned(code,mode){code=String(code).trim();
   if(mode==='prod'){const e=$('#pcod');if(e){e.value=code;toast('Código: '+code)}return}
   if(mode==='wz'){const e=byCode(code);if(e){toast('Ese código ya es de «'+e.n+'»');return}S.wz.d.cod=code;S.wz.i=1;wiz();toast('Código leído: '+code);return}
-  if(mode==='pkp'||mode==='pks'){const e=byCode(code);if(!e){toast('Ese código no está registrado');return}S.pick={mode:mode==='pkp'?'precio':'stock',q:''};pickOne(e.id);return}
+  if(mode.startsWith('pk-')){const e=byCode(code);if(!e){toast('Ese código no está registrado');return}S.pick={mode:mode.slice(3),q:''};pickOne(e.id);return}
   const p=byCode(code);
   if(!p){toast(S.role==='a'?'Código '+code+' no registrado. Agrégalo en Productos.':'Producto no registrado ('+code+'). Avisa a administración.');if(S.role==='a'){wizStart(code)}return}
   if(mode==='inv'){movSheet(p.id);return}

@@ -146,6 +146,20 @@ async function route(req, env) {
 
   if (seg[0] === 'me' && m === 'GET') return json({ usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
 
+  if (seg[0] === 'img' && m === 'GET') {
+    // Descarga una imagen de internet para usarla como foto de producto (solo dueño)
+    owner();
+    let t; try { t = new URL(url.searchParams.get('u') || ''); } catch { throw new HttpError(400, 'El enlace no es válido.'); }
+    if (!/^https?:$/.test(t.protocol)) throw new HttpError(400, 'El enlace debe empezar con https://');
+    let r; try { r = await fetch(t.toString(), { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (CajaFacturacion)', Accept: 'image/*' } }); } catch (e) { console.error('img', e); throw new HttpError(502, 'No se pudo descargar la imagen de ese enlace.'); }
+    if (!r.ok) throw new HttpError(502, 'No se pudo descargar la imagen de ese enlace.');
+    const ct = (r.headers.get('content-type') || '').split(';')[0].trim();
+    if (!ct.startsWith('image/')) throw new HttpError(415, 'Ese enlace no es una imagen. Mantenga presionada la foto y elija «Copiar dirección de imagen».');
+    const buf = await r.arrayBuffer();
+    if (buf.byteLength > 8 * 1024 * 1024) throw new HttpError(413, 'La imagen es demasiado grande (máximo 8 MB).');
+    return new Response(buf, { headers: { 'Content-Type': ct, 'Cache-Control': 'no-store' } });
+  }
+
   if (seg[0] === 'docs') {
     const col = seg[1];
     if (!COLS.includes(col)) throw new HttpError(404, 'Colección no válida.');

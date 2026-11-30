@@ -63,6 +63,16 @@ r = await call('GET', '/api/files/' + K); t('bajar archivo sin token → 401', r
 r = await call('POST', '/api/files', { token: T, raw: new Uint8Array(10 * 1024 * 1024 + 1), headers: { 'X-File-Name': 'g.bin' } }); t('archivo > 10 MB → 413', r.s === 413);
 r = await call('DELETE', '/api/files/' + K, { token: TV }); t('vendedor NO borra archivos → 403', r.s === 403);
 r = await call('DELETE', '/api/files/' + K, { token: T }); t('dueño borra archivo', r.s === 200 && !env.FILES._store.has(K));
+// imagen desde internet (servidor local de prueba)
+{ const http = await import('node:http'); const png = (await import('node:fs')).readFileSync(new URL('../icons/favicon-32.png', import.meta.url));
+  const srv = http.createServer((q, s) => { if (q.url === '/foto.png') { s.writeHead(200, { 'Content-Type': 'image/png' }); s.end(png); } else { s.writeHead(200, { 'Content-Type': 'text/html' }); s.end('<html></html>'); } });
+  await new Promise((ok) => srv.listen(8799, ok));
+  r = await call('GET', '/api/img?u=' + encodeURIComponent('http://localhost:8799/foto.png'), { token: TV }); t('vendedor no descarga imágenes → 403', r.s === 403);
+  r = await call('GET', '/api/img?u=' + encodeURIComponent('ftp://x/y.png'), { token: T }); t('enlace que no es http → 400', r.s === 400);
+  r = await call('GET', '/api/img?u=' + encodeURIComponent('http://localhost:8799/pagina'), { token: T }); t('enlace que no es imagen → 415 con explicación', r.s === 415 && /Copiar dirección de imagen/.test(r.j.error));
+  const ri = await worker.fetch(new Request('http://api.test/api/img?u=' + encodeURIComponent('http://localhost:8799/foto.png'), { headers: { Authorization: 'Bearer ' + T } }), env);
+  t('dueño descarga una imagen de internet', ri.status === 200 && ri.headers.get('content-type') === 'image/png' && (await ri.arrayBuffer()).byteLength === png.length);
+  srv.close(); }
 // bitácora
 r = await call('POST', '/api/logs', { token: TV, body: { accion: 'cierre', detalle: 'prueba' } }); t('app registra evento', r.s === 200);
 r = await call('GET', '/api/logs', { token: TV }); t('vendedor NO ve la bitácora → 403', r.s === 403);

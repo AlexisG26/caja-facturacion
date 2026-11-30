@@ -29,7 +29,7 @@ tests/                  pruebas: API con D1 simulada (node:sqlite) y navegador c
 
 ## Pruebas locales
 ```
-node tests/api.test.mjs          # API: 53 pruebas
+node tests/api.test.mjs          # API: 57 pruebas
 node tests/server.mjs &          # API simulada :8787 + sitio :8080
-python3 tests/e2e.py             # navegador: 29 pruebas
+python3 tests/e2e.py             # navegador: 31 pruebas
 ```
