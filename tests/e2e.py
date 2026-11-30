@@ -24,7 +24,7 @@ async def main():
     await pa.fill('#lp','999999'); await pa.click('form[data-form=login] button'); await pa.wait_for_timeout(600)
     ok('PIN incorrecto muestra error en español', 'PIN incorrecto' in (await pa.inner_text('#lerr')))
     await pa.fill('#lp','111111'); await pa.click('form[data-form=login] button'); await pa.wait_for_selector('.adm',timeout=8000)
-    ok('dueño entra a Administración', await pa.locator('h1:has-text("Hoy en Mini Súper")').count()==1)
+    ok('dueño entra al inicio sencillo con botones grandes', await pa.locator('.hgrid .htile').count()>=6)
     ses=await pa.evaluate("JSON.parse(localStorage.getItem('caja.ses'))")
     ok('sesión guardada {token, exp, usuario} en localStorage', bool(ses and ses['token'] and ses['exp'] and ses['usuario']['rol']=='dueno'))
     await closeInstall(pa); await pa.wait_for_timeout(500); await pa.screenshot(path=shots+'02-inicio-dueno.png')
@@ -47,11 +47,10 @@ async def main():
     got=False
     for i in range(20):
       await pa.wait_for_timeout(500)
-      if 'L 88.00' in (await pa.inner_text('.kpis')).replace('\xa0',' '): got=True; break
+      if 'L 88.00' in (await pa.inner_text('.hhead')).replace('\xa0',' '): got=True; break
     ok('aparato del dueño ve la venta sin recargar (sondeo)', got)
     # A cambia precio → B lo ve
-    await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=productos]'); await pa.click('tr[data-id=p2]')
-    await pa.fill('#pp','30'); await pa.click('form[data-form=prod] button.acc'); await pa.wait_for_timeout(300)
+    await pa.click('[data-act=pickgo][data-k=precio]'); await pa.fill('#pkq','refresco'); await pa.click('[data-act=pk1]'); await pa.fill('#pkv','30'); await pa.click('[data-act=pksave]'); await pa.wait_for_selector('.wdone'); await pa.click('.wdone [data-act=close]')
     seen=False
     for i in range(30):
       await pb.wait_for_timeout(500)
@@ -88,8 +87,17 @@ async def main():
     for i in range(20):
       await pa.wait_for_timeout(500)
       await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=inicio]')
-      if 'L 108.00' in (await pa.inner_text('.kpis')).replace('\xa0',' '): got=True; break
+      if 'L 108.00' in (await pa.inner_text('.hhead')).replace('\xa0',' '): got=True; break
     ok('el dueño recibe la venta hecha sin conexión', got)
+    await pa.click('[data-act=wizgo]'); await pa.click('[data-act=wnext]'); await pa.fill('#wn','Churros Picantes'); await pa.click('[data-act=wnext]'); await pa.fill('#wp','22'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wnext]')
+    await pa.click('[data-act=wc2][data-k=Snacks]'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wnext]'); await pa.fill('#wsb','24'); await pa.click('[data-act=wnext]'); await pa.click('[data-act=wsave]'); await pa.wait_for_selector('.wdone'); await pa.click('.wdone [data-act=close]')
+    seen=False
+    for i in range(30):
+      await pb.wait_for_timeout(500)
+      if 'Churros Picantes' in await pb.inner_text('body'): seen=True; break
+      await pb.click('.chips button:has-text("Todas")') if await pb.locator('.chips button:has-text("Todas")').count() else None
+    ok('asistente paso a paso crea un producto y la vendedora lo ve', seen)
+    await pa.click('[data-act=simplemenu]') if await pa.locator('[data-act=simplemenu]').count() else None
     # usuarios / bitácora / respaldo
     await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=usuarios]'); await pa.wait_for_selector('tr[data-act=uedit]',timeout=5000)
     ok('Usuarios y cajas lista los 2 usuarios', await pa.locator('tr[data-act=uedit]').count()==2)
@@ -100,7 +108,7 @@ async def main():
     await pa.click('[data-act=menu]'); await pa.click('.ov [data-k=respaldo]')
     async with pa.expect_download() as dl: await pa.click('[data-act=bkdown]')
     d=await dl.value; path=await d.path(); bk=json.load(open(path))
-    ok('respaldo .json con todas las colecciones', set(bk['cols'].keys())=={'config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes'} and len(bk['cols']['productos'])==4)
+    ok('respaldo .json con todas las colecciones', set(bk['cols'].keys())=={'config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes'} and len(bk['cols']['productos'])>=5)
     bk['cols']['clientes']['c-restaurado']={'n':'Cliente restaurado','rtn':'08019999000001'}
     open('/tmp/bk.json','w').write(json.dumps(bk))
     await pa.set_input_files('#bkfile','/tmp/bk.json'); await pa.click('[data-act=bkapply]'); await pa.click('[data-act=bkapply]'); await pa.wait_for_timeout(1500)

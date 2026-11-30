@@ -1,5 +1,5 @@
 // Caja y Facturación · service worker
-const VERSION = 'caja-v1.1.0';
+const VERSION = 'caja-v1.2.0';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
