@@ -343,10 +343,17 @@ function render(){
 
 function renderSetup(a){a.innerHTML=SES.usuario.rol==='dueno'?`<div class="login"><div class="panel"><h1>Datos del negocio</h1><p class="mut">Primera vez: escribe el nombre del negocio. Luego agregas productos, usuarios y los datos del SAR.</p>
 <form data-form="setup"><label for="sn">Nombre del negocio</label><input id="sn" required><div style="height:14px"></div><button class="btn acc full">Empezar</button></form></div></div>`:`<div class="login"><div class="panel"><h1>Caja</h1><p class="mut">El dueño todavía no configura el negocio. Intenta más tarde.</p><button class="btn gh full" data-act="logout">Cerrar sesión</button></div></div>`}
-function renderLogin(a){a.innerHTML=`<div class="login"><div class="panel"><p class="mut" style="margin:0 0 4px">Caja y facturación</p><h1>Entrar</h1>
+function renderLogin(a){if(S.setupMode){a.innerHTML=`<div class="login"><div class="panel"><p class="mut" style="margin:0 0 4px">Primera vez</p><h1>Crear al dueño</h1>
+  <p class="mut">Solo se hace una vez. Necesitas la clave SETUP_KEY que guardaste al configurar el servidor.</p>
+  <form data-form="setupowner" autocomplete="off"><label for="sk">Clave de configuración (SETUP_KEY)</label><input id="sk" type="password" autocomplete="off" required>
+  <label for="so">Tu nombre</label><input id="so" required autocomplete="name"><label for="sp1">Tu PIN (6 a 12 dígitos)</label><input id="sp1" type="password" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="new-password" required>
+  <label for="sp2">Repite el PIN</label><input id="sp2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="new-password" required>
+  <div id="lerr" class="lerr" role="alert"></div><button class="btn acc full" style="margin-top:12px" ${S.busy?'disabled':''}>${S.busy?'Creando…':'Crear dueño y entrar'}</button></form>
+  <button class="btn gh full" style="margin-top:8px" data-act="setupoff">Ya tengo PIN</button></div></div>`;return}
+  a.innerHTML=`<div class="login"><div class="panel"><p class="mut" style="margin:0 0 4px">Caja y facturación</p><h1>Entrar</h1>
   <form data-form="login" autocomplete="off"><label for="lp">Tu PIN</label><input id="lp" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]*" minlength="4" maxlength="12" required autofocus>
   <div id="lerr" class="lerr" role="alert"></div><button class="btn acc full" style="margin-top:12px" ${S.busy?'disabled':''}>${S.busy?'Entrando…':'Entrar'}</button></form>
-  <p class="mut" style="font-size:13px;margin-bottom:0">Cada persona tiene su propio PIN. Si lo olvidaste, pídele al dueño que te asigne uno nuevo.</p></div>${installBtn('btn gh instfix')}</div>`;setTimeout(()=>$('#lp')?.focus(),50)}
+  <p class="mut" style="font-size:13px;margin-bottom:0">Cada persona tiene su propio PIN. Si lo olvidaste, pídele al dueño que te asigne uno nuevo.</p><button class="lnk" style="margin-top:6px" data-act="setupon">Primera vez: crear el dueño</button></div>${installBtn('btn gh instfix')}</div>`;setTimeout(()=>$('#lp')?.focus(),50)}
 function tileImg(p){return p.foto&&String(p.foto).startsWith('data:image/')?`<img src="${esc(p.foto)}" alt="">`:svgI(p.ico)}
 function renderPOS(a){const c=S.cfg,me=S.vends.find(v=>v.id===S.me.id);if(!me){a.innerHTML=`<div class="login"><div class="panel"><h1>${esc(c.nombre)}</h1><p>Hola ${esc(S.user.nombre)}. Tu usuario todavía no tiene caja asignada. Pide al dueño que te la active en Usuarios y cajas.</p>${S.user.rol==='dueno'?'<button class="btn full" data-act="toadmin">Ir a administración</button>':''}<button class="btn gh full" style="margin-top:8px" data-act="logout">Cerrar sesión</button></div></div>`;return}
   const act=S.prods.filter(p=>p.act!==false);const cats=['Todas',...new Set(act.map(p=>p.cat||'General'))];
@@ -675,6 +682,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
       else{S.pin='';toast('PIN incorrecto')}}render()}
   else if(A==='logout')logout(b);
   else if(A==='install')installSheet();
+  else if(A==='setupon'){S.setupMode=true;render()}
+  else if(A==='setupoff'){S.setupMode=false;render()}
   else if(A==='doinstall'){if(BIP){BIP.prompt();const c=await BIP.userChoice.catch(()=>({}));if(c&&c.outcome==='accepted'){ls.set('caja.inst',1);sheet('')}BIP=null}}
   else if(A==='toadmin'){S.role='a';render();scrollTo(0,0)}
   else if(A==='tosell'){S.role='v';S.vtab='vender';render();scrollTo(0,0)}
@@ -727,6 +736,9 @@ document.addEventListener('submit',async e=>{const f=e.target.closest('[data-for
   if(F==='setup'){if(await w(()=>db.doc('config/main').set({nombre:v('sn'),est:'000',incl:true,permSinISV:true,permDesc:false,pie:'Gracias por su compra'})))toast('Listo')}
   else if(F==='login'){const pin=v('lp');S.busy=true;render();try{await doLogin(pin);S.busy=false}catch(err){S.busy=false;render();const le=$('#lerr');if(le)le.textContent=err.net?'Sin conexión: para entrar la primera vez necesitas internet.':err.message}}
   else if(F==='user')saveUser(f);
+  else if(F==='setupowner'){const le=()=>$('#lerr');const p1=v('sp1');if(p1!==v('sp2')){le().textContent='Los PIN no coinciden.';return}
+    const nom=v('so'),sk=$('#sk')?.value||'';S.busy=true;render();try{await api('POST','/api/setup',{nombre:nom,pin:p1},{headers:{'X-Setup-Key':sk}})}catch(err){S.busy=false;render();if(le())le().textContent=err.status===409?'El dueño ya fue creado. Entra con tu PIN.':err.status===403?'La clave de configuración no es correcta.':err.net?'Sin conexión con el servidor.':err.message;return}
+    try{await doLogin(p1);S.setupMode=false;S.busy=false;render();toast('Dueño creado. ¡Bienvenido!')}catch(err){S.busy=false;S.setupMode=false;render()}}
   else if(F==='vprice'){const p=S.prods.find(x=>x.id===id);const pr=r2(nv('vpr'));if(p&&pr>0){addToCart(p,pr);sheet('')}}
   else if(F==='void'){const s=allSales().find(x=>x.id===id);if(await w(()=>db.doc('anulaciones/'+id).set({ts:Date.now(),fecha:s?.fecha||today(),num:s?.num||'',mot:v('vm')}))){sheet('');toast('Factura anulada')}}
   else if(F==='mov'){const p=S.prods.find(x=>x.id===id);if(!p)return;const tipo=v('mt'),q=r2(nv('mq'));if(q<0||(!q&&tipo!=='conteo'))return toast('Cantidad no válida');
