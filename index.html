@@ -1025,7 +1025,7 @@ async function aiSave(){aiSyncAll();const L=S.aiList;const P=x=>r2(+String(x).re
 
 /* ---------- acciones ---------- */
 function addToCart(p,price){const pr=price??+p.p;const l=S.cart.find(x=>x.id===p.id&&x.p===pr);if(l)l.q++;else S.cart.push({id:p.id,n:p.n,cat:p.cat||'General',p:pr,c:+p.c||0,t:+p.t||0,q:1});render()}
-function logout(b){const open=S.cart.length||SY.pend.length;if(open&&b&&!b.dataset.sure){b.dataset.sure='1';const lbl=S.cart.length?'Hay una venta abierta: toque otra vez':'Hay '+SY.pend.length+' cambios sin subir: toque otra vez';const sp=b.querySelector('.gt span,span');if(sp)sp.textContent=lbl;else b.textContent=lbl;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;render()}},4000);return}appLog('logout');endSession()}
+function logout(b){const open=S.cart.length||SY.pend.length;if(open&&b&&!(S.lsure&&Date.now()-S.lsure<5000)){S.lsure=Date.now();const lbl=S.cart.length?'Hay una venta abierta: toque otra vez':'Hay '+SY.pend.length+' cambios sin subir: toque otra vez';const sp=b.querySelector('.gt span,span');if(sp)sp.textContent=lbl;else b.textContent=lbl;setTimeout(()=>{if(S.lsure&&Date.now()-S.lsure>=4900){S.lsure=0;render()}},5000);return}S.lsure=0;appLog('logout');endSession()}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const A=b.dataset.act,id=b.dataset.id,k=b.dataset.k;
   if(A==='ovclose'){if(e.target===b&&!b.querySelector('.wz'))sheet('');return}
   if(A==='close'){sheet('');return}
