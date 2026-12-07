@@ -25,3 +25,5 @@ enabled = true
 # Secretos (no van en este archivo):
 #   wrangler secret put TOKEN_SECRET   (48+ caracteres aleatorios)
 #   wrangler secret put SETUP_KEY
+#   wrangler secret put ANTHROPIC_API_KEY   (reconocer productos por foto)
+# Opcional en [vars]: AI_MODEL = "claude-sonnet-5-5"

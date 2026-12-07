@@ -73,6 +73,19 @@ r = await call('DELETE', '/api/files/' + K, { token: T }); t('dueño borra archi
   const ri = await worker.fetch(new Request('http://api.test/api/img?u=' + encodeURIComponent('http://localhost:8799/foto.png'), { headers: { Authorization: 'Bearer ' + T } }), env);
   t('dueño descarga una imagen de internet', ri.status === 200 && ri.headers.get('content-type') === 'image/png' && (await ri.arrayBuffer()).byteLength === png.length);
   srv.close(); }
+// reconocer producto por foto (IA simulada)
+{ const img = 'data:image/jpeg;base64,' + 'A'.repeat(400);
+  r = await call('POST', '/api/identificar', { token: T, body: { imagen: img } }); t('sin clave de IA → 503 en español', r.s === 503 && /no está activada/.test(r.j.error));
+  env.ANTHROPIC_API_KEY = 'sk-prueba'; const of = globalThis.fetch; let sent = null;
+  globalThis.fetch = async (u, o) => { if (String(u).includes('api.anthropic.com')) { sent = JSON.parse(o.body); return new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'registrar_productos', input: { productos: [{ nombre: 'Churros Diana Picantes 40 g', marca: 'Diana', categoria: 'Snacks', isv: 15, codigo_barras: '7421 001 234 567', cantidad_en_foto: 2, caja: [100, 200, 300, 400], confianza: 'alta', nota: '' }, { nombre: 'Coca-Cola lata 355 ml', categoria: 'Bebidas', isv: 15, confianza: 'media', caja: [500, 100, 2000, 300] }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }); } return of(u, o); };
+  r = await call('POST', '/api/identificar', { token: TV, body: { imagen: img } }); t('vendedor no usa el reconocimiento → 403', r.s === 403);
+  r = await call('POST', '/api/identificar', { token: T, body: { imagen: img, categorias: ['Bebidas', 'Snacks'] } });
+  t('dueño reconoce varios productos en una foto', r.s === 200 && r.j.productos.length === 2 && r.j.productos[0].nombre === 'Churros Diana Picantes 40 g' && r.j.productos[0].codigo_barras === '7421001234567' && r.j.productos[0].cantidad === 2 && r.j.productos[1].caja[2] === 1000);
+  t('la foto y las categorías se envían a la IA con la herramienta', sent && sent.messages[0].content[0].type === 'image' && /Snacks/.test(sent.messages[0].content[1].text) && sent.tool_choice.name === 'registrar_productos');
+  globalThis.fetch = async (u, o) => String(u).includes('api.anthropic.com') ? new Response('{"error":"x"}', { status: 500 }) : of(u, o);
+  const ce = console.error; console.error = () => {};
+  r = await call('POST', '/api/identificar', { token: T, body: { imagen: img } }); console.error = ce; t('falla de la IA → 502 sin detalles internos', r.s === 502 && !/x"/.test(r.j.error));
+  globalThis.fetch = of; delete env.ANTHROPIC_API_KEY; }
 // bitácora
 r = await call('POST', '/api/logs', { token: TV, body: { accion: 'cierre', detalle: 'prueba' } }); t('app registra evento', r.s === 200);
 r = await call('GET', '/api/logs', { token: TV }); t('vendedor NO ve la bitácora → 403', r.s === 403);

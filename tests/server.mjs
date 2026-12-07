@@ -5,6 +5,8 @@ import { extname, join, normalize } from 'node:path';
 import { makeEnv, serve } from './sim.mjs';
 const ROOT = new URL('..', import.meta.url).pathname;
 const env = makeEnv();
+if (process.env.MOCK_AI) { env.ANTHROPIC_API_KEY = 'sk-prueba'; const of = globalThis.fetch;
+  globalThis.fetch = async (u, o) => String(u).includes('api.anthropic.com') ? new Response(JSON.stringify({ content: [{ type: 'tool_use', name: 'registrar_productos', input: { productos: [{ nombre: 'Churros Diana Picantes 40 g', marca: 'Diana', categoria: 'Snacks', isv: 15, cantidad_en_foto: 3, caja: [150, 120, 700, 780], confianza: 'alta' }, { nombre: 'Coca-Cola lata 355 ml', categoria: 'Bebidas', isv: 15, caja: [0, 0, 1000, 1000], confianza: 'media', nota: 'Revise el tamaño' }, { nombre: 'Café', categoria: 'Bebidas', isv: 15, codigo_barras: '7421000000011', confianza: 'alta' }] } }] }), { status: 200, headers: { 'content-type': 'application/json' } }) : of(u, o); }
 await serve(env, 8787);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 http.createServer(async (req, res) => {

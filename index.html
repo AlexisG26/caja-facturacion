@@ -280,6 +280,21 @@ table{font-size:15px}th{border-bottom:.5px solid var(--ln);color:var(--mut);font
 .prow .pth{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;color:#fff;overflow:hidden;flex:none;margin:6px 0}.prow .pth img{width:100%;height:100%;object-fit:cover}.prow .pth svg{width:24px}
 .prow .gt span b{display:block;font-weight:500;font-size:17px}.prow .gt span small{display:block;color:var(--mut);font-size:13px}
 .prow .gt em{color:var(--ink)!important;font-weight:600}
+.aihero{width:84px;height:84px;margin:8px auto 0;border-radius:22px;background:var(--acc2);color:var(--acc);display:grid;place-items:center}.aihero svg{width:46px;height:46px}
+.wfile span{margin-left:8px}.wfile svg{width:24px;height:24px}
+.aiload{position:relative;width:180px;height:180px;margin:12px auto 4px;border-radius:20px;overflow:hidden;background:var(--ln2)}.aiload img{width:100%;height:100%;object-fit:cover;filter:saturate(.8)}
+.aispin{position:absolute;inset:0;background:linear-gradient(180deg,transparent 40%,rgba(224,69,43,.35) 50%,transparent 60%);background-size:100% 220%;animation:aiscan 1.4s linear infinite}
+@keyframes aiscan{from{background-position:0 120%}to{background-position:0 -120%}}@media(prefers-reduced-motion:reduce){.aispin{animation:none}}
+.aitag{display:inline-block;padding:5px 10px;border-radius:20px;background:var(--acc2);color:var(--acc);font-weight:600;font-size:15px}.aitag.ok{background:light-dark(#e3f6e8,#14361e);color:var(--ok)}
+.aichips{display:flex;flex-wrap:wrap;gap:8px}.aichips button{min-height:42px;padding:0 16px;border-radius:21px;background:var(--pn);box-shadow:inset 0 0 0 1px var(--ln);font-size:16px;font-weight:500}.aichips button.on{background:var(--ink);color:var(--bg);box-shadow:none}
+.aiseg{grid-template-columns:repeat(3,minmax(0,1fr))}.aiseg button{font-size:16px}
+.aimore{margin-top:16px;background:var(--pn);border-radius:12px;padding:12px 14px}.aimore summary{font-size:17px;font-weight:600;cursor:pointer;color:var(--acc)}
+.aicard{position:relative;background:var(--pn);border-radius:16px;padding:12px;margin:0 0 12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}.aicard.bad{box-shadow:inset 0 0 0 2px var(--acc)}
+.aih{display:flex;gap:12px;align-items:flex-start;padding-right:30px}.aih img{width:84px;height:63px;border-radius:10px;object-fit:cover;flex:none;background:#fff}.aih b{display:block;font-size:18px}.aih .ain{font-size:17px!important;min-height:58px;padding:6px 10px;resize:none;line-height:1.25;font-weight:600;width:100%}.aih small{display:block;margin-top:4px}.aih .aitag{margin-top:6px;font-size:13px;padding:3px 8px}
+.aix{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:14px;background:var(--ln2);color:var(--mut);font-size:16px;font-weight:700}
+.aif{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;margin-top:6px}.aif label{font-size:14px;color:var(--mut);margin-top:8px}.aif .winp{font-size:19px!important;min-height:48px;padding:6px 10px}
+.aif .wmoney span{font-size:20px}.aif .wqty button{width:44px;height:48px;font-size:22px}.aif .wqty .winp{padding:6px 4px}
+.aisave{position:sticky;bottom:0;padding:12px 0 calc(4px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -619,7 +634,7 @@ function agg(){const all=rangeSales(),ok=all.filter(s=>!S.anul[s.id]);const A={a
       const C=A.cat[cat]||(A.cat[cat]={q:0,v:0,net:0,c:0,n:0});C.q+=l.q;C.v+=l.p*l.q*fv;C.net+=l.p*l.q*fn;C.c+=c;A.cost+=c}}
   for(const s of all)if(S.anul[s.id]){const v=A.ven[s.vid]||(A.ven[s.vid]={n:s.vn,f:0,t:0,ef:0,an:0});v.an++}
   A.neto=A.tot-A.isv;A.util=A.neto-A.cost;return A}
-const ACTS={productos:'<button class="scanb" data-act="scan" data-k="admin">'+SCAN+'Escanear</button><button class="btn acc" data-act="wizgo">Nuevo producto</button>',movimientos:'<button class="scanb" data-act="scan" data-k="inv">'+SCAN+'Escanear producto</button>',usuarios:'<button class="btn acc" data-act="unew">Nuevo usuario</button>',clientes:'<button class="btn acc" data-act="cnew">Nuevo cliente</button>',libro:'<button class="btn acc" data-act="libro">Exportar CSV</button>'};
+const ACTS={productos:'<button class="scanb" data-act="fotogo">Con foto</button><button class="btn acc" data-act="wizgo">Nuevo producto</button>',movimientos:'<button class="scanb" data-act="scan" data-k="inv">'+SCAN+'Escanear producto</button>',usuarios:'<button class="btn acc" data-act="unew">Nuevo usuario</button>',clientes:'<button class="btn acc" data-act="cnew">Nuevo cliente</button>',libro:'<button class="btn acc" data-act="libro">Exportar CSV</button>'};
 function renderAcct(a){const c=S.cfg;if(!SEC[S.tab])S.tab='inicio';const s=SEC[S.tab];S.A=agg();
   a.innerHTML=`<header class="nb"><div class="wrap nbw"><span class="nbb l"></span><div class="nbt"><b>${esc(c.nombre)}</b><span id="syncb"></span></div>${S.vends.some(v=>v.id===S.user.id)?'<button class="nbb r" data-act="tosell">Vender</button>':'<span class="nbb r"></span>'}</div></header>
   <div class="wrap adm"><aside class="side">${navHtml()}</aside><main class="sec">
@@ -650,6 +665,7 @@ inicio(){if(S.simple===false)return V.inicioFull();const c=S.cfg;const ts=Object
   ${low.length?`<button class="note hnote" data-act="hgo" data-k="existencias"><b>Hay que reponer:</b> ${low.slice(0,4).map(x=>esc(x.p.n)+' ('+x.s+')').join(', ')}${low.length>4?' y '+(low.length-4)+' más':''}</button>`:''}
   <h2 class="gh2">¿Qué quiere hacer?</h2><div class="hgrid">
   ${caja?T('tosell','','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18l-2 9H6z M6 15l-1 4h14 M9 21h.01 M17 21h.01"/></svg>','Vender','Abrir la caja'):''}
+  ${T('fotogo','',CAMSVG,'Agregar con foto','Uno o varios a la vez')}
   ${T('wizgo','','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14 M5 12h14"/></svg>','Agregar producto','Paso a paso')}
   ${T('pickgo','precio','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8z M7.5 7.5h.01"/></svg>','Cambiar un precio','Busque el producto')}
   ${T('pickgo','stock',ic('movimientos'),'Llegó mercadería','Sumar al inventario')}
@@ -952,6 +968,57 @@ function vFaceid(){if(!Array.isArray(S.pks)){loadPks();return '<p class="mut">Ca
   ${PK_OK?`<button class="btn ${here?'gh':'acc'} full wbig" style="margin-top:14px" data-act="fidon">${here?'Activar otra vez':'Activar '+FACE}</button>`:'<p class="note">Este navegador no permite '+FACE+'.</p>'}<div id="fiderr" class="lerr"></div></div>
   <h2 style="margin-top:20px">Mis teléfonos con ${FACE}</h2>`+tbl(['Teléfono','Activado','Último uso',''],S.pks.map(k=>`<tr><td><b class="w6">${esc(k.nombre||'Teléfono')}</b></td><td>${fdate(dstr(k.creado))}</td><td>${k.ultimo_uso?fdate(dstr(k.ultimo_uso))+' '+hora(k.ultimo_uso):'—'}</td><td><button class="btn sm gh" data-act="fiddel" data-id="${esc(k.id)}">Quitar</button></td></tr>`),'Todavía no ha activado '+FACE+' en ningún teléfono.')}
 
+/* ---------- agregar con foto: la IA reconoce uno o varios productos ---------- */
+const CAMSVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg>';
+const aiTop=t=>`<div class="wtop"><span>${t}</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div>`;
+const aiPick=(lbl='Tomar foto')=>`<label class="btn acc full wbig wfile">${CAMSVG}<span>${lbl}</span><input type="file" class="aiin" accept="image/*" capture="environment" hidden></label>
+  <label class="btn gh full wbig wfile" style="margin-top:10px">Elegir fotos de la galería<input type="file" class="aiin" accept="image/*" multiple hidden></label>`;
+function fotoStart(msg){S.aiList=null;sheet(`<div class="wz">${aiTop('Agregar con foto')}<div class="aihero">${CAMSVG}</div><h2 style="text-align:center">Tómele foto a los productos</h2>
+  <p class="wh" style="text-align:center">Puede poner <b>varios productos juntos</b> en una misma foto, o elegir <b>varias fotos</b>. Que se vea el nombre de cada uno. La app los reconoce y usted solo pone precio y cantidad.</p>
+  ${msg?`<div class="note">${msg}</div>`:''}${aiPick()}</div>`);bindAi(false)}
+function bindAi(append){for(const i of document.querySelectorAll('.aiin'))i.onchange=e=>{const fs=[...e.target.files];if(fs.length){aiSyncAll();aiRun(fs,append)}}}
+function cropThumb(cv,box){const W=320,H=240,o=document.createElement('canvas');o.width=W;o.height=H;const g=o.getContext('2d');
+  let sx=0,sy=0,sw=cv.width,sh=cv.height;if(box){const[x,y,w,h]=box;const pad=.06;sx=Math.max(0,(x/1000-pad*w/1000)*cv.width);sy=Math.max(0,(y/1000-pad*h/1000)*cv.height);sw=Math.min(cv.width-sx,(w/1000*(1+2*pad))*cv.width);sh=Math.min(cv.height-sy,(h/1000*(1+2*pad))*cv.height);if(sw<20||sh<20){sx=0;sy=0;sw=cv.width;sh=cv.height}}
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);const r=Math.min(W/sw,H/sh);const dw=sw*r,dh=sh*r;g.drawImage(cv,sx,sy,sw,sh,(W-dw)/2,(H-dh)/2,dw,dh);return o.toDataURL('image/jpeg',.78)}
+async function aiRun(files,append){const list=append&&S.aiList?S.aiList:[];const errs=[];const cats=[...new Set(S.prods.map(p=>p.cat||'General'))];
+  for(let i=0;i<files.length;i++){const f=files[i];const url=URL.createObjectURL(f);
+    sheet(`<div class="wz">${aiTop('Agregar con foto')}<div class="aiload"><img src="${url}" alt=""><div class="aispin"></div></div><h2 style="text-align:center">Reconociendo${files.length>1?` foto ${i+1} de ${files.length}`:' los productos'}…</h2><p class="wh" style="text-align:center">Tarda unos segundos por foto.</p></div>`);
+    let cv,big;try{cv=await toCanvas(f,1600);big=(await toCanvas(f,1280)).toDataURL('image/jpeg',.82)}catch(e){URL.revokeObjectURL(url);errs.push('Una foto no se pudo leer.');continue}
+    URL.revokeObjectURL(url);let code=null;try{code=await decode(f)}catch(e){}
+    let r;try{r=await api('POST','/api/identificar',{imagen:big,categorias:cats})}
+    catch(e){if(e.net||e.status===503){S.aiList=list.length?list:null;const m=e.net?'Necesita internet para reconocer las fotos.':'El reconocimiento por foto todavía no está activado en el servidor. Mientras tanto use «Agregar producto» paso a paso.';return list.length?(toast(m),aiList()):fotoStart(m)}errs.push(e.message);continue}
+    const ps=r.productos||[];if(!ps.length&&code){const ex=byCode(code);if(ex)list.push({k:Math.random(),foto:cropThumb(cv,null),n:ex.n,ex:ex.id,q:1});continue}
+    if(!ps.length){errs.push('En una foto no se reconoció ningún producto.');continue}
+    for(const p of ps){const cod=p.codigo_barras||(ps.length===1?code||'':'');const ex=(cod&&byCode(cod))||S.prods.find(x=>x.act!==false&&x.n.trim().toLowerCase()===p.nombre.trim().toLowerCase());
+      list.push({k:Math.random(),foto:cropThumb(cv,p.caja),n:ex?ex.n:p.nombre,cat:p.categoria||'General',t:p.isv,cod,conf:p.confianza,nota:p.nota,p:'',c:'',q:p.cantidad||1,ex:ex?ex.id:null})}}
+  S.aiList=list;if(!list.length)return fotoStart(errs[0]||'No se reconocieron productos. Intente con otra foto, más cerca y con buena luz.');
+  if(errs.length)toast(errs[0]);aiList()}
+function aiSyncAll(){if(!S.aiList)return;for(const el of document.querySelectorAll('.aicard')){const it=S.aiList.find(x=>String(x.k)===el.dataset.k);if(!it)continue;const g=c=>el.querySelector(c)?.value;
+  if(g('.ain')!=null)it.n=g('.ain').trim();if(g('.aip')!=null)it.p=g('.aip');if(g('.aiq')!=null)it.q=g('.aiq');if(g('.aig')!=null)it.cat=g('.aig').trim()||'General';if(g('.ait')!=null)it.t=+g('.ait')}}
+function aiList(bad){const L=S.aiList;const cats=[...new Set([...S.prods.map(p=>p.cat||'General'),...L.map(x=>x.cat).filter(Boolean)])];const nn=L.filter(x=>!x.ex).length,ne=L.length-nn;
+  sheet(`<div class="wz">${aiTop('Revise y guarde')}<h2>${L.length} producto${L.length===1?'':'s'} reconocido${L.length===1?'':'s'}</h2>
+  <p class="wh">Revise el nombre, ponga el precio y la cantidad. ${ne?`Los que ya existen solo suman cantidad.`:''}</p><datalist id="aicats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+  ${L.map((it,i)=>{const ex=it.ex&&S.prods.find(p=>p.id===it.ex);const err=bad&&bad.includes(it.k);return `<div class="aicard ${err?'bad':''}" data-k="${it.k}"><button class="aix" data-act="airm" data-k="${it.k}" aria-label="Quitar de la lista">×</button>
+    <div class="aih"><img src="${esc(it.foto)}" alt="">${ex?`<div><b>${esc(ex.n)}</b><span class="aitag ok">Ya existe${ex.inv?' · hay '+stockOf(ex):''}</span></div>`:`<div style="flex:1"><textarea class="ain winp" rows="2" aria-label="Nombre">${esc(it.n)}</textarea>${it.conf&&it.conf!=='alta'?'<span class="aitag">Revise el nombre</span>':''}${it.nota?`<small class="mut">${esc(it.nota)}</small>`:''}</div>`}</div>
+    <div class="aif">${ex?'':`<label>Precio<div class="wmoney"><span>L</span><input class="aip winp" inputmode="decimal" value="${esc(it.p)}" placeholder="0.00"></div></label>`}
+      <label>${ex?'¿Cuántas llegaron?':'¿Cuántas hay?'}<div class="wqty"><button data-act="aiq" data-k="${it.k}" data-d="-1" aria-label="Menos">−</button><input class="aiq winp" inputmode="numeric" value="${esc(it.q)}"><button data-act="aiq" data-k="${it.k}" data-d="1" aria-label="Más">+</button></div></label>
+      ${ex?'':`<label>Grupo<input class="aig winp" list="aicats" value="${esc(it.cat)}"></label><label>Impuesto<select class="ait winp">${[[15,'ISV 15%'],[0,'Exento'],[18,'ISV 18%']].map(([v,l])=>`<option value="${v}" ${+it.t===v?'selected':''}>${l}</option>`).join('')}</select></label>`}</div></div>`}).join('')}
+  ${bad?`<div class="lerr">Falta el nombre o el precio en los productos marcados en rojo.</div>`:''}
+  <label class="btn gh full wbig wfile" style="margin-top:6px">${CAMSVG}<span>Agregar más fotos</span><input type="file" class="aiin" accept="image/*" multiple hidden></label>
+  <div class="aisave"><button class="btn acc full wbig" data-act="aisave">Guardar ${L.length===1?'':'los '+L.length+' '}producto${L.length===1?'':'s'}</button></div></div>`);bindAi(true)}
+async function aiSave(){aiSyncAll();const L=S.aiList;const P=x=>r2(+String(x).replace(',','.')||0);
+  const bad=L.filter(it=>!it.ex&&(!it.n||!(P(it.p)>0))).map(it=>it.k);if(bad.length)return aiList(bad);
+  sheet(`<div class="wz wdone"><div class="aiload" style="width:120px;height:120px"><div class="aispin"></div></div><h2 style="text-align:center">Guardando…</h2></div>`);
+  let nuevos=0,sumados=0,fallas=0;const now=Date.now();
+  for(const it of L){if(it.ex){const d=await applyMov(it.ex,'entrada',Math.max(0,P(it.q)),'Llegó mercadería (foto)');d===false?fallas++:sumados++;continue}
+    if(it.cod&&byCode(it.cod))it.cod='';
+    const doc={cod:it.cod||'',n:it.n,p:P(it.p),c:P(it.c),cat:it.cat||'General',t:+it.t,ico:'caja',col:COLS[1],foto:it.foto,inv:true,min:5,var:false,act:true,o:S.prods.length+nuevos,sb:Math.max(0,P(it.q)),sts:now};
+    if(await w(()=>db.collection('productos').doc().set(doc)))nuevos++;else fallas++}
+  appLog('productos_por_foto',nuevos+' nuevos, '+sumados+' con existencia sumada');S.aiList=null;
+  sheet(`<div class="wz wdone"><div class="aihero" style="background:light-dark(#e3f6e8,#14361e);color:var(--ok)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>
+  <h2 style="text-align:center">¡Listo!</h2><p class="wh" style="text-align:center;font-size:19px">${nuevos?`<b>${nuevos}</b> producto${nuevos===1?'':'s'} nuevo${nuevos===1?'':'s'} en la caja`:''}${nuevos&&sumados?'<br>':''}${sumados?`<b>${sumados}</b> con existencia sumada`:''}${fallas?`<br>${fallas} no se pudieron guardar`:''}</p>
+  ${aiPick('Tomar foto de más productos')}<button class="btn gh full wbig" style="margin-top:10px" data-act="close">Terminar</button></div>`);bindAi(false)}
+
 /* ---------- acciones ---------- */
 function addToCart(p,price){const pr=price??+p.p;const l=S.cart.find(x=>x.id===p.id&&x.p===pr);if(l)l.q++;else S.cart.push({id:p.id,n:p.n,cat:p.cat||'General',p:pr,c:+p.c||0,t:+p.t||0,q:1});render()}
 function logout(b){const open=S.cart.length||SY.pend.length;if(open&&b&&!b.dataset.sure){b.dataset.sure='1';const lbl=S.cart.length?'Hay una venta abierta: toque otra vez':'Hay '+SY.pend.length+' cambios sin subir: toque otra vez';const sp=b.querySelector('.gt span,span');if(sp)sp.textContent=lbl;else b.textContent=lbl;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;render()}},4000);return}appLog('logout');endSession()}
@@ -994,6 +1061,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='fiddel'){if(!b.dataset.sure){b.dataset.sure='1';b.textContent='¿Seguro? Toque otra vez';return}try{await api('DELETE','/api/passkeys/'+encodeURIComponent(id));S.pks=null;render();toast('Quitado')}catch(err){toast(err.message)}}
   else if(A==='reset1'){S.rsig=$('#rsig')?.checked!==false;sheet(`<div class="wz"><div class="wtop"><span>Empezar de cero</span><button class="x" data-act="close" aria-label="Cerrar">×</button></div><h2>¿Seguro que quiere borrar todas las ventas de prueba?</h2><p class="wh">Se descargará un respaldo primero. ${S.rsig?'Las facturas volverán a empezar en 00000001. ':''}Esto no se puede deshacer desde la app.</p><button class="btn full wbig" style="background:#ff3b30;color:#fff" data-act="reset2">Sí, borrar y empezar de cero</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">No, cancelar</button></div>`)}
   else if(A==='reset2'){const chk=document.createElement('input');chk.type='checkbox';chk.id='rsig';chk.checked=S.rsig;chk.hidden=true;document.body.appendChild(chk);const k=await doReset();chk.remove();sheet(`<div class="wz wdone"><h2 style="text-align:center">Listo: empezó de cero</h2><p class="wh" style="text-align:center">Se borraron ${k} factura${k===1?'':'s'} de prueba y se guardó un respaldo en Descargas. Ya puede empezar a vender.</p><button class="btn acc full wbig" data-act="close">Terminar</button></div>`);render()}
+  else if(A==='fotogo')fotoStart();
+  else if(A==='aiq'){const c=b.closest('.aicard').querySelector('.aiq');c.value=Math.max(0,(+c.value||0)+(+b.dataset.d))}
+  else if(A==='airm'){aiSyncAll();S.aiList=S.aiList.filter(x=>String(x.k)!==k);S.aiList.length?aiList():fotoStart()}
+  else if(A==='aisave')aiSave();
   else if(A==='setupon'){S.setupMode=true;render()}
   else if(A==='setupoff'){S.setupMode=false;render()}
   else if(A==='doinstall'){if(BIP){BIP.prompt();const c=await BIP.userChoice.catch(()=>({}));if(c&&c.outcome==='accepted'){ls.set('caja.inst',1);sheet('')}BIP=null}}
