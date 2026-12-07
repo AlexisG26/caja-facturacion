@@ -1,0 +1,47 @@
+name: Desplegar API en Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths: ['api/**', '.github/workflows/deploy-api.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Revisar que existan los secretos
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
+            echo "::error::Faltan los secretos CLOUDFLARE_API_TOKEN y/o CLOUDFLARE_ACCOUNT_ID en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Pruebas del servidor (D1 simulada)
+        run: node tests/api.test.mjs
+
+      - name: Desplegar el Worker con Wrangler
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: api
+          command: deploy
+
+      - name: Probar que responde
+        run: |
+          sleep 5
+          curl -fsS https://api-caja.corporaciongutierrez.com/api/health
+          echo
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://api-caja.corporaciongutierrez.com/api/identificar)
+          echo "identificar sin sesión → $code (se espera 401)"
+          test "$code" = "401"

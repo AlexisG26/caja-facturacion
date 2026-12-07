@@ -16,6 +16,9 @@ database_id = "62d6f4c2-4939-4e38-8db7-edbbed923975"
 binding = "FILES"
 bucket_name = "caja-facturacion-archivos"
 
+[ai]
+binding = "AI"
+
 [vars]
 ALLOWED_ORIGIN = "https://caja.corporaciongutierrez.com,https://alexisg26.github.io"
 
@@ -25,5 +28,5 @@ enabled = true
 # Secretos (no van en este archivo):
 #   wrangler secret put TOKEN_SECRET   (48+ caracteres aleatorios)
 #   wrangler secret put SETUP_KEY
-#   wrangler secret put ANTHROPIC_API_KEY   (reconocer productos por foto)
-# Opcional en [vars]: AI_MODEL = "claude-sonnet-5-5"
+# Reconocer productos por foto: usa Workers AI (binding AI, gratis 10,000 neuronas/día).
+# Opcional: AI_VISION_MODEL en [vars]; o ANTHROPIC_API_KEY como secreto para usar Claude.

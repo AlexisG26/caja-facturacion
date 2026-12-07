@@ -85,7 +85,23 @@ r = await call('DELETE', '/api/files/' + K, { token: T }); t('dueño borra archi
   globalThis.fetch = async (u, o) => String(u).includes('api.anthropic.com') ? new Response('{"error":"x"}', { status: 500 }) : of(u, o);
   const ce = console.error; console.error = () => {};
   r = await call('POST', '/api/identificar', { token: T, body: { imagen: img } }); console.error = ce; t('falla de la IA → 502 sin detalles internos', r.s === 502 && !/x"/.test(r.j.error));
-  globalThis.fetch = of; delete env.ANTHROPIC_API_KEY; }
+  globalThis.fetch = of; delete env.ANTHROPIC_API_KEY;
+  // Workers AI (gratis): primero formato image_url; si falla, campo image
+  let calls = [];
+  env.AI = { run: async (model, inp) => { calls.push(inp); if (Array.isArray(inp.messages[1].content)) throw new Error('formato no admitido');
+    return { response: 'Aquí está: ```json\n{"productos":[{"nombre":"Galletas Pozuelo Chiky 6 pack","categoria":"Snacks","isv":15,"cantidad_en_foto":2,"caja":[10,20,500,600],"confianza":"alta"}]}\n```' }; } };
+  r = await call('POST', '/api/identificar', { token: T, body: { imagen: 'data:image/jpeg;base64,' + Buffer.from('foto de prueba '.repeat(20)).toString('base64') } });
+  t('Workers AI gratis reconoce (con respaldo de formato)', r.s === 200 && r.j.productos[0].nombre === 'Galletas Pozuelo Chiky 6 pack' && r.j.productos[0].cantidad === 2 && calls.length === 2 && Array.isArray(calls[1].image));
+  env.AI = { run: async () => { throw new Error('3036: You have used up your daily free allocation of 10,000 neurons'); } };
+  const ce2 = console.error; console.error = () => {};
+  r = await call('POST', '/api/identificar', { token: T, body: { imagen: img } }); console.error = ce2; t('se acabó lo gratis del día → mensaje claro', r.s === 502 && /gratis de hoy/.test(r.j.error));
+  delete env.AI;
+  // código de barras en Open Food Facts
+  globalThis.fetch = async (u, o) => String(u).includes('openfoodfacts.org') ? new Response(JSON.stringify(String(u).includes('7501055300075') ? { status: 1, product: { product_name: 'Coca-Cola', brands: 'Coca-Cola', quantity: '355 ml' } } : { status: 0 }), { headers: { 'content-type': 'application/json' } }) : of(u, o);
+  r = await call('GET', '/api/codigo/7501055300075', { token: T }); t('código de barras encontrado en Open Food Facts', r.s === 200 && r.j.encontrado && r.j.nombre === 'Coca-Cola 355 ml');
+  r = await call('GET', '/api/codigo/7421999999999', { token: T }); t('código desconocido → no encontrado', r.s === 200 && r.j.encontrado === false);
+  r = await call('GET', '/api/codigo/7501055300075', { token: TV }); t('vendedor no consulta códigos → 403', r.s === 403);
+  globalThis.fetch = of; }
 // bitácora
 r = await call('POST', '/api/logs', { token: TV, body: { accion: 'cierre', detalle: 'prueba' } }); t('app registra evento', r.s === 200);
 r = await call('GET', '/api/logs', { token: TV }); t('vendedor NO ve la bitácora → 403', r.s === 403);

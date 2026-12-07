@@ -148,6 +148,52 @@ async function passkeyLogin(req, env, seg, m) {
   return json({ token: t.token, exp: t.exp, usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
 }
 
+// ---------- reconocimiento de productos ----------
+const VISION_PROMPT = (cats) => `Foto para agregar productos al catálogo de una tienda (mini súper) en Honduras. Puede haber uno o varios productos distintos.${cats.length ? ' Categorías existentes: ' + cats.join(', ') + '.' : ''}
+Lee las etiquetas. Por cada producto DISTINTO da:
+- nombre: corto como se vende en tienda, marca + producto + variante + tamaño (ej. "Churros Diana Picantes 40 g", "Coca-Cola lata 355 ml"), máximo 45 caracteres; no inventes el tamaño si no se ve
+- marca, presentacion (tamaño o contenido)
+- categoria: una de las existentes si encaja; si no, una corta en español (Bebidas, Snacks, Abarrotes, Lácteos, Limpieza, Cuidado personal, Dulces, Licores…)
+- isv: 18 cervezas, licores y cigarrillos; 0 canasta básica exenta (arroz, frijoles, maíz, harina, huevos, leche fluida, pan simple, frutas y verduras frescas); 15 el resto
+- codigo_barras: solo dígitos si se leen completos, si no ""
+- cantidad_en_foto: unidades iguales visibles
+- caja: recuadro [x, y, ancho, alto] en escala 0-1000 de la imagen
+- confianza: "alta", "media" o "baja"
+- nota: algo que el dueño deba revisar, o ""`;
+function normProducts(list) {
+  const clean = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  return (Array.isArray(list) ? list : []).slice(0, 20).map((d) => {
+    d = d || {};
+    const box = Array.isArray(d.caja) && d.caja.length === 4 && d.caja.every((v) => Number.isFinite(Number(v))) ? d.caja.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v))))) : null;
+    return { nombre: clean(d.nombre, 60), marca: clean(d.marca, 40), presentacion: clean(d.presentacion, 30), categoria: clean(d.categoria, 30) || 'General',
+      isv: [0, 15, 18].includes(Number(d.isv)) ? Number(d.isv) : 15, codigo_barras: String(d.codigo_barras || '').replace(/\D/g, '').slice(0, 20),
+      cantidad: Math.max(1, Math.min(999, Math.round(Number(d.cantidad_en_foto ?? d.cantidad) || 1))), caja: box,
+      confianza: ['alta', 'media', 'baja'].includes(d.confianza) ? d.confianza : 'media', nota: clean(d.nota, 100) };
+  }).filter((p) => p.nombre);
+}
+function parseJsonLoose(x) {
+  if (x && typeof x === 'object') return x;
+  const s = String(x || ''); const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
+}
+async function visionWorkersAI(env, dataUrl, cats) {
+  const model = env.AI_VISION_MODEL || '@cf/meta/llama-4-scout-17b-16e-instruct';
+  const sys = 'Eres un asistente que cataloga productos de tienda. Responde SOLO con JSON válido con la forma {"productos":[{"nombre":"","marca":"","presentacion":"","categoria":"","isv":15,"codigo_barras":"","cantidad_en_foto":1,"caja":[0,0,1000,1000],"confianza":"alta","nota":""}]}. Si no hay productos: {"productos":[]}.';
+  const text = VISION_PROMPT(cats);
+  let out;
+  try {
+    out = await env.AI.run(model, { messages: [{ role: 'system', content: sys }, { role: 'user', content: [{ type: 'text', text }, { type: 'image_url', image_url: { url: dataUrl } }] }], max_tokens: 1500, temperature: 0.1 });
+  } catch (e) {
+    console.error('workers-ai formato 1', e && e.message);
+    const bin = atob(dataUrl.replace(/^data:[^,]+,/, '')); const bytes = new Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    out = await env.AI.run(model, { messages: [{ role: 'system', content: sys }, { role: 'user', content: text }], image: bytes, max_tokens: 1500, temperature: 0.1 });
+  }
+  const j = parseJsonLoose(out && (out.response ?? out.result?.response ?? out));
+  if (!j) throw new Error('respuesta sin JSON');
+  return Array.isArray(j) ? j : j.productos;
+}
+
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
 
@@ -257,10 +303,28 @@ async function route(req, env) {
   if (seg[0] === 'passkey' || seg[0] === 'passkeys') return passkeyRoutes(req, env, seg, m, u);
   if (seg[0] === 'me' && m === 'GET') return json({ usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
 
+  if (seg[0] === 'codigo' && seg[1] && m === 'GET') {
+    // Busca un código de barras en Open Food Facts (gratis, sin clave)
+    owner();
+    const code = String(seg[1]).replace(/\D/g, '');
+    if (code.length < 6 || code.length > 14) throw new HttpError(400, 'Código no válido.');
+    let r; try { r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_es,generic_name_es,brands,quantity,categories`, { headers: { 'User-Agent': 'CajaFacturacion/1.0 (corporaciongutierrez.com)' } }); } catch (e) { console.error('off', e); return json({ encontrado: false }); }
+    if (!r.ok) return json({ encontrado: false });
+    let j; try { j = await r.json(); } catch { return json({ encontrado: false }); }
+    const p = j && j.status === 1 && j.product;
+    if (!p) return json({ encontrado: false });
+    const name = String(p.product_name_es || p.product_name || p.generic_name_es || '').trim();
+    const brand = String(p.brands || '').split(',')[0].trim();
+    const qty = String(p.quantity || '').trim();
+    let nombre = name; if (brand && !name.toLowerCase().includes(brand.toLowerCase())) nombre = brand + ' ' + nombre; if (qty && !nombre.includes(qty)) nombre += ' ' + qty;
+    nombre = nombre.replace(/\s+/g, ' ').trim().slice(0, 60);
+    return json({ encontrado: !!nombre, nombre, marca: brand, presentacion: qty });
+  }
+
   if (seg[0] === 'identificar' && m === 'POST') {
     // Reconoce un producto en una foto con IA (solo dueño)
     owner();
-    if (!env.ANTHROPIC_API_KEY) throw new HttpError(503, 'La identificación por foto todavía no está activada en el servidor.');
+    if (!env.AI && !env.ANTHROPIC_API_KEY) throw new HttpError(503, 'La identificación por foto todavía no está activada en el servidor.');
     const raw = await req.text();
     if (raw.length > 3 * 1024 * 1024) throw new HttpError(413, 'La foto es demasiado grande.');
     let b; try { b = JSON.parse(raw); } catch { throw new HttpError(400, 'Foto no válida.'); }
@@ -268,42 +332,41 @@ async function route(req, env) {
     const mt = /^data:(image\/(jpeg|png|webp));/.exec(String(b.imagen || ''))?.[1] || 'image/jpeg';
     if (img.length < 100) throw new HttpError(400, 'Falta la foto.');
     const cats = Array.isArray(b.categorias) ? b.categorias.map(String).slice(0, 40) : [];
-    const item = { type: 'object', properties: {
-      nombre: { type: 'string', description: 'Nombre corto como se vende en una tienda: marca + producto + variante + tamaño. Ej.: "Churros Diana Picantes 40 g", "Coca-Cola lata 355 ml". Máximo 45 caracteres.' },
-      marca: { type: 'string' },
-      presentacion: { type: 'string', description: 'Tamaño o contenido: 40 g, 355 ml, 1 L, 12 unidades…' },
-      categoria: { type: 'string', description: 'Usa una de las categorías existentes si alguna encaja; si no, propone una corta en español (Bebidas, Snacks, Abarrotes, Lácteos, Limpieza, Cuidado personal, Dulces, Licores…)' },
-      isv: { type: 'integer', enum: [0, 15, 18], description: 'Sugerencia de ISV en Honduras: 18 cervezas, licores y cigarrillos; 0 canasta básica exenta (arroz, frijoles, maíz, harina, huevos, leche fluida, pan simple, frutas y verduras frescas…); 15 el resto.' },
-      codigo_barras: { type: 'string', description: 'Solo los dígitos del código de barras si se leen completos; si no, vacío.' },
-      cantidad_en_foto: { type: 'integer', description: 'Cuántas unidades iguales de este producto se ven en la foto (1 si solo una).' },
-      caja: { type: 'array', items: { type: 'integer' }, description: 'Recuadro del producto en la foto como [x, y, ancho, alto] en escala 0-1000 respecto al ancho y alto de la imagen.' },
-      confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
-      nota: { type: 'string', description: 'Algo que el dueño deba revisar (máx. 80 caracteres), o vacío.' },
-    }, required: ['nombre', 'categoria', 'isv', 'confianza'] };
-    const tool = { name: 'registrar_productos', description: 'Registra cada producto distinto que se ve en la foto, para el catálogo de una tienda en Honduras.',
-      input_schema: { type: 'object', properties: { productos: { type: 'array', items: item, description: 'Un elemento por cada producto distinto (no repetir unidades iguales). Vacío si no hay productos.' } }, required: ['productos'] } };
-    const prompt = `Foto para agregar productos al catálogo de una tienda (mini súper) en Honduras. Puede haber uno o varios productos distintos.${cats.length ? ' Categorías existentes: ' + cats.join(', ') + '.' : ''} Lee las etiquetas y registra cada producto distinto con la herramienta, con su recuadro. No inventes datos que no se vean; si no se ve el tamaño, déjalo fuera del nombre.`;
-    let r;
-    try {
-      r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model: env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 2500, tools: [tool], tool_choice: { type: 'tool', name: 'registrar_productos' },
-          messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mt, data: img } }, { type: 'text', text: prompt }] }] }),
-      });
-    } catch (e) { console.error('identificar fetch', e); throw new HttpError(502, 'No se pudo conectar con el reconocimiento de fotos. Intente de nuevo.'); }
-    if (!r.ok) { console.error('identificar', r.status, (await r.text()).slice(0, 500)); throw new HttpError(502, r.status === 429 ? 'El reconocimiento está ocupado. Espere un momento e intente de nuevo.' : 'No se pudo reconocer la foto. Intente de nuevo.'); }
-    const j = await r.json();
-    const out = (j.content || []).find((x) => x.type === 'tool_use');
-    if (!out || !out.input) throw new HttpError(502, 'No se pudo reconocer la foto. Intente de nuevo.');
-    const clean = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
-    const productos = (Array.isArray(out.input.productos) ? out.input.productos : []).slice(0, 20).map((d) => {
-      const box = Array.isArray(d.caja) && d.caja.length === 4 && d.caja.every((v) => Number.isFinite(Number(v))) ? d.caja.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v))))) : null;
-      return { nombre: clean(d.nombre, 60), marca: clean(d.marca, 40), presentacion: clean(d.presentacion, 30), categoria: clean(d.categoria, 30) || 'General',
-        isv: [0, 15, 18].includes(Number(d.isv)) ? Number(d.isv) : 15, codigo_barras: String(d.codigo_barras || '').replace(/\D/g, '').slice(0, 20),
-        cantidad: Math.max(1, Math.min(999, Math.round(Number(d.cantidad_en_foto) || 1))), caja: box,
-        confianza: ['alta', 'media', 'baja'].includes(d.confianza) ? d.confianza : 'media', nota: clean(d.nota, 100) };
-    }).filter((p) => p.nombre);
+    let productos;
+    if (env.AI) {
+      try { productos = normProducts(await visionWorkersAI(env, 'data:' + mt + ';base64,' + img, cats)); }
+      catch (e) { console.error('identificar workers-ai', e && (e.stack || e.message)); throw new HttpError(502, String(e && e.message || '').includes('3036') || /limit|quota|neuron/i.test(String(e && e.message)) ? 'Se acabó el reconocimiento gratis de hoy. Mañana vuelve a funcionar; mientras tanto use «Agregar producto».' : 'No se pudo reconocer la foto. Intente de nuevo, más cerca y con buena luz.'); }
+    } else {
+      const item = { type: 'object', properties: {
+        nombre: { type: 'string', description: 'Nombre corto como se vende en una tienda: marca + producto + variante + tamaño. Ej.: "Churros Diana Picantes 40 g", "Coca-Cola lata 355 ml". Máximo 45 caracteres.' },
+        marca: { type: 'string' },
+        presentacion: { type: 'string', description: 'Tamaño o contenido: 40 g, 355 ml, 1 L, 12 unidades…' },
+        categoria: { type: 'string', description: 'Usa una de las categorías existentes si alguna encaja; si no, propone una corta en español (Bebidas, Snacks, Abarrotes, Lácteos, Limpieza, Cuidado personal, Dulces, Licores…)' },
+        isv: { type: 'integer', enum: [0, 15, 18], description: 'Sugerencia de ISV en Honduras: 18 cervezas, licores y cigarrillos; 0 canasta básica exenta (arroz, frijoles, maíz, harina, huevos, leche fluida, pan simple, frutas y verduras frescas…); 15 el resto.' },
+        codigo_barras: { type: 'string', description: 'Solo los dígitos del código de barras si se leen completos; si no, vacío.' },
+        cantidad_en_foto: { type: 'integer', description: 'Cuántas unidades iguales de este producto se ven en la foto (1 si solo una).' },
+        caja: { type: 'array', items: { type: 'integer' }, description: 'Recuadro del producto en la foto como [x, y, ancho, alto] en escala 0-1000 respecto al ancho y alto de la imagen.' },
+        confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
+        nota: { type: 'string', description: 'Algo que el dueño deba revisar (máx. 80 caracteres), o vacío.' },
+      }, required: ['nombre', 'categoria', 'isv', 'confianza'] };
+      const tool = { name: 'registrar_productos', description: 'Registra cada producto distinto que se ve en la foto, para el catálogo de una tienda en Honduras.',
+        input_schema: { type: 'object', properties: { productos: { type: 'array', items: item, description: 'Un elemento por cada producto distinto (no repetir unidades iguales). Vacío si no hay productos.' } }, required: ['productos'] } };
+      const prompt = VISION_PROMPT(cats) + '\nRegistra cada producto distinto con la herramienta.';
+      let r;
+      try {
+        r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+          body: JSON.stringify({ model: env.AI_MODEL || 'claude-sonnet-5-5', max_tokens: 2500, tools: [tool], tool_choice: { type: 'tool', name: 'registrar_productos' },
+            messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mt, data: img } }, { type: 'text', text: prompt }] }] }),
+        });
+      } catch (e) { console.error('identificar fetch', e); throw new HttpError(502, 'No se pudo conectar con el reconocimiento de fotos. Intente de nuevo.'); }
+      if (!r.ok) { console.error('identificar', r.status, (await r.text()).slice(0, 500)); throw new HttpError(502, r.status === 429 ? 'El reconocimiento está ocupado. Espere un momento e intente de nuevo.' : 'No se pudo reconocer la foto. Intente de nuevo.'); }
+      const j = await r.json();
+      const out = (j.content || []).find((x) => x.type === 'tool_use');
+      if (!out || !out.input) throw new HttpError(502, 'No se pudo reconocer la foto. Intente de nuevo.');
+      productos = normProducts(out.input.productos);
+    }
     const res = { productos };
     await log(env, req, u, 'identificar_foto', 'productos', null, productos.map((p) => p.nombre).join(', ').slice(0, 400) || 'sin productos');
     return json(res);

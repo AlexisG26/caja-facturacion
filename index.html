@@ -985,10 +985,14 @@ async function aiRun(files,append){const list=append&&S.aiList?S.aiList:[];const
     sheet(`<div class="wz">${aiTop('Agregar con foto')}<div class="aiload"><img src="${url}" alt=""><div class="aispin"></div></div><h2 style="text-align:center">Reconociendo${files.length>1?` foto ${i+1} de ${files.length}`:' los productos'}…</h2><p class="wh" style="text-align:center">Tarda unos segundos por foto.</p></div>`);
     let cv,big;try{cv=await toCanvas(f,1600);big=(await toCanvas(f,1280)).toDataURL('image/jpeg',.82)}catch(e){URL.revokeObjectURL(url);errs.push('Una foto no se pudo leer.');continue}
     URL.revokeObjectURL(url);let code=null;try{code=await decode(f)}catch(e){}
+    if(code&&byCode(code)){const ex=byCode(code);list.push({k:Math.random(),foto:cropThumb(cv,null),n:ex.n,ex:ex.id,q:1});continue}
+    const offP=code?api('GET','/api/codigo/'+code).catch(()=>null):Promise.resolve(null);
     let r;try{r=await api('POST','/api/identificar',{imagen:big,categorias:cats})}
-    catch(e){if(e.net||e.status===503){S.aiList=list.length?list:null;const m=e.net?'Necesita internet para reconocer las fotos.':'El reconocimiento por foto todavía no está activado en el servidor. Mientras tanto use «Agregar producto» paso a paso.';return list.length?(toast(m),aiList()):fotoStart(m)}errs.push(e.message);continue}
+    catch(e){const off=await offP;if(off&&off.encontrado&&!e.net){list.push({k:Math.random(),foto:cropThumb(cv,null),n:off.nombre,cat:cats[0]||'General',t:15,cod:code,conf:'media',nota:'Datos tomados del código de barras',p:'',c:'',q:1,ex:null});continue}
+      if(e.net||e.status===503){S.aiList=list.length?list:null;const m=e.net?'Necesita internet para reconocer las fotos.':'El reconocimiento por foto todavía no está activado en el servidor. Mientras tanto use «Agregar producto» paso a paso.';return list.length?(toast(m),aiList()):fotoStart(m)}errs.push(e.message);continue}
     const ps=r.productos||[];if(!ps.length&&code){const ex=byCode(code);if(ex)list.push({k:Math.random(),foto:cropThumb(cv,null),n:ex.n,ex:ex.id,q:1});continue}
     if(!ps.length){errs.push('En una foto no se reconoció ningún producto.');continue}
+    const off=await offP;if(off&&off.encontrado&&ps.length===1&&ps[0].confianza!=='alta')ps[0].nombre=off.nombre;
     for(const p of ps){const cod=p.codigo_barras||(ps.length===1?code||'':'');const ex=(cod&&byCode(cod))||S.prods.find(x=>x.act!==false&&x.n.trim().toLowerCase()===p.nombre.trim().toLowerCase());
       list.push({k:Math.random(),foto:cropThumb(cv,p.caja),n:ex?ex.n:p.nombre,cat:p.categoria||'General',t:p.isv,cod,conf:p.confianza,nota:p.nota,p:'',c:'',q:p.cantidad||1,ex:ex?ex.id:null})}}
   S.aiList=list;if(!list.length)return fotoStart(errs[0]||'No se reconocieron productos. Intente con otra foto, más cerca y con buena luz.');
