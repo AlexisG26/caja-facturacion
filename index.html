@@ -548,7 +548,8 @@ function paySheet(){const t=cartT();const rec=+String(S.rec).replace(',','.')||0
   const r=$('#rec');if(r)r.oninput=()=>{S.rec=r.value;const v=+r.value.replace(',','.')||0,c=r2(v-t.total);$('#chg').textContent=v?(c>=0?'Cambio '+fm(c):'Faltan '+fm(-c)):''};
   const f=$('#ref');if(f)f.oninput=()=>{S.ref=f.value}}
 
-async function confirmSale(){const c=S.cfg;const me=S.vends.find(v=>v.id===S.me.id);if(!me){toast('Vendedor no encontrado');return}
+async function confirmSale(){const c=S.cfg;let me=S.vends.find(v=>v.id===S.me.id);if(!me){toast('Vendedor no encontrado');return}
+  try{const f=await db.doc('vendedores/'+me.id).get();if(f.exists)me={...me,...f.data()}}catch(e){}
   const t=cartT();const rec=+String(S.rec).replace(',','.')||0;
   if(S.pay==='efectivo'&&rec&&rec<t.total){toast('El efectivo recibido no cubre el total');return}
   if(S.pay==='orden'&&!S.ref.trim()){toast('Escribe el número de la orden de compra');return}
@@ -573,6 +574,15 @@ function rtext(s){const c=S.cfg;const L=[c.nombre,c.rtn?'RTN '+c.rtn:'',c.dir||'
   if(s.desc)L.push('Descuento -'+fm(s.desc));if(s.ex)L.push('Exento '+fm(s.ex));if(s.g15)L.push('Gravado 15% '+fm(s.g15),'ISV 15% '+fm(s.i15));if(s.g18)L.push('Gravado 18% '+fm(s.g18),'ISV 18% '+fm(s.i18));
   L.push('TOTAL '+fm(s.total),'Pago: '+PAY[s.met]+(s.ref?' ('+s.ref+')':''));if(s.met==='efectivo'&&s.camb)L.push('Recibido '+fm(s.rec)+' · Cambio '+fm(s.camb));
   if(c.cai)L.push('','Rango autorizado: '+(c.rDesde||'')+' al '+(c.rHasta||''),'Fecha límite de emisión: '+(c.fLimite||''));if(c.pie)L.push('',c.pie);return L.filter((x,i)=>x!==''||L[i-1]!=='').join('\n')}
+function esUltima(s){const v=S.vends.find(x=>x.id===s.vid);if(!v||!s.n)return false;const pref=`${S.cfg.est||'000'}-${v.pe||'001'}-01`;return s.num===`${pref}-${String(s.n).padStart(8,'0')}`&&(+v.sig||0)===s.n+1}
+async function borrarPrueba(s){try{const f=await db.doc('vendedores/'+s.vid).get();if(f.exists){const v=S.vends.find(x=>x.id===s.vid);if(v)Object.assign(v,f.data())}}catch(e){toast('Sin conexión: inténtelo cuando haya internet');return}
+  if(!esUltima(s)){sheet('');render();toast('Ya hay facturas después de esta: no se puede borrar. Use «Anular».');return}
+  const ok=await w(async()=>{const ref=db.doc('ventas/'+s.fecha+'_'+s.vid);const sn=await ref.get();if(sn.exists){const d=sn.data();await ref.set({...d,items:(d.items||[]).filter(x=>x.id!==s.id)})}
+    const v=db.doc('vendedores/'+s.vid);await v.get();await v.update({sig:s.n});
+    if(S.anul[s.id])await db.doc('anulaciones/'+s.id).delete();
+    if(s.reemplaza){const o=allSales().find(x=>x.num===s.reemplaza);if(o&&S.anul[o.id]&&S.anul[o.id].sust===s.num)await db.doc('anulaciones/'+o.id).delete()}});
+  if(!ok)return;appLog('factura_prueba_borrada',s.num);sheet('');render();
+  sheet(`<div class="wz">${aiTop('Listo')}<div class="wdone"><h2>Factura borrada</h2><p class="wh">La ${esc(s.num)} ya no existe. La próxima factura de esa caja volverá a usar ese número.</p><p class="wh">Los datos del cliente quedaron guardados en Clientes y el inventario regresó.</p>${s.reemplaza?`<p class="wh">La ${esc(s.reemplaza)} vuelve a estar vigente. Si también era de prueba, ábrala y bórrela igual.</p>`:''}<button class="btn acc full wbig" data-act="close">Entendido</button></div></div>`)}
 function receipt(s,admin){const c=S.cfg,an=S.anul[s.id];
   sheet(`<div class="shh"><h2>${an?'Factura anulada':'Factura emitida'}</h2>${closeBtn}</div>
   <div class="rc"><div class="c"><b>${esc(c.nombre)}</b>${c.rtn?`<br>RTN ${esc(c.rtn)}`:''}${c.dir?`<br>${esc(c.dir)}`:''}${c.tel?`<br>Tel. ${esc(c.tel)}`:''}${c.email?`<br>${esc(c.email)}`:''}</div><hr>
@@ -588,6 +598,7 @@ function receipt(s,admin){const c=S.cfg,an=S.anul[s.id];
   ${!an&&S.user.rol==='dueno'&&!S.vends.some(v=>v.id===S.user.id)?`<p class="mut" style="font-size:13px;text-align:center;margin:8px 0 0">Para corregirla, ábrala desde el usuario que tiene la caja.</p>`:''}
   ${an&&an.sust?`<p class="mut" style="text-align:center;margin:8px 0 0">Reemplazada por la factura ${esc(an.sust)}</p>`:''}
   ${admin&&!an?`<button class="btn gh full" style="margin-top:8px;color:var(--acc)" data-act="void" data-id="${esc(s.id)}">Anular factura</button>`:''}
+  ${admin&&S.user.rol==='dueno'&&esUltima(s)?`<button class="btn gh full" style="margin-top:8px;color:var(--acc)" data-act="prueba" data-id="${esc(s.id)}">Borrar: fue de prueba</button>`:''}
   <button class="btn acc full" style="margin-top:8px" data-act="close">${admin?'Cerrar':'Nueva venta'}</button>`);S.lastR=s}
 
 function bnav(){const B=[['vender','Vender','M3 6h18l-2 9H6z M6 15l-1 4h14 M9 21h.01 M17 21h.01'],['facturas','Mis facturas',NI.facturas],['cierre','Cierre',NI.cierres],['cuenta','Cuenta','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0']];
@@ -1287,6 +1298,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='reset2'){const chk=document.createElement('input');chk.type='checkbox';chk.id='rsig';chk.checked=S.rsig;chk.hidden=true;document.body.appendChild(chk);const k=await doReset();chk.remove();sheet(`<div class="wz wdone"><h2 style="text-align:center">Listo: empezó de cero</h2><p class="wh" style="text-align:center">Se borraron ${k} factura${k===1?'':'s'} de prueba y se guardó un respaldo en Descargas. Ya puede empezar a vender.</p><button class="btn acc full wbig" data-act="close">Terminar</button></div>`);render()}
   else if(A==='fotogo')fotoStart();
   else if(A==='empsheet')empSheet();
+  else if(A==='prueba'){const s=allSales().find(x=>x.id===id);if(!s)return;sheet(`<div class="wz">${aiTop('Factura de prueba')}<h2>¿Borrar la factura ${esc(s.num.slice(-8))}?</h2>
+    <p class="wh">Úselo <b>solo si fue una prueba</b> y no se le entregó a ningún cliente. La factura desaparece como si no se hubiera hecho, y su número <b>${esc(s.num)}</b> se vuelve a usar en la próxima venta.</p>
+    <p class="wh">Los datos del cliente (${esc(s.cli)}) <b>se quedan guardados</b> y el inventario regresa.</p>
+    <p class="wh">Si la factura ya se entregó, no la borre: use «Corregir» o «Anular».</p>
+    <button class="btn acc full wbig" data-act="pruebasi" data-id="${esc(s.id)}">Sí, borrarla</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">No</button></div>`)}
+  else if(A==='pruebasi'){const s=allSales().find(x=>x.id===id);if(s)borrarPrueba(s)}
   else if(A==='corr'){const s=allSales().find(x=>x.id===id)||S.lastR;if(!s)return;sheet(`<div class="wz">${aiTop('Corregir factura')}<h2>¿Corregir la factura ${esc(s.num.slice(-8))}?</h2>
     <p class="wh">Una factura ya emitida no se puede cambiar: el SAR controla su número y sus montos. Lo correcto es <b>anularla y hacer una nueva</b>.</p>
     <p class="wh">Se abre una venta con todos los datos de esta factura para que corrija lo que estaba mal. Al confirmar sale la nueva con el número siguiente y esta queda <b>anulada</b> con el motivo «Corregida».</p>
