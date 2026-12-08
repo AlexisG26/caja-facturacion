@@ -514,7 +514,7 @@ function renderPOS(a){const c=S.cfg,me=S.vends.find(v=>v.id===S.me.id);if(!me){a
   syncBadge();const qi=$('#q');if(!qi)return;qi.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const v=qi.value.trim();if(v&&byCode(v)){S.q='';scanned(v,'pos')}}};qi.oninput=()=>{S.q=qi.value;const pos=qi.selectionStart;render();const n2=$('#q');n2.focus();n2.setSelectionRange(pos,pos)}}
 
 function cartSheet(){const c=S.cfg,t=cartT();
-  sheet(`<div class="shh"><h2>Venta actual</h2>${closeBtn}</div>
+  sheet(`<div class="shh"><h2>${S.sust?'Corrigiendo factura':'Venta actual'}</h2>${closeBtn}</div>${S.sust?`<div class="note">Está corrigiendo la factura <b>${esc(S.sust.num)}</b>. Cambie lo que estaba mal. Al confirmar se emite una nueva y la ${esc(S.sust.num.slice(-8))} queda <b>anulada</b>. <button class="lnk" data-act="corrno">Cancelar corrección</button></div>`:''}
   ${S.cart.map((l,i)=>`<div class="line"><div><b style="font-weight:600">${esc(l.n)}</b><div class="mut num" style="font-size:14px">${fm(l.p)} c/u</div></div><div class="qty"><button data-act="qm" data-i="${i}" aria-label="Menos">−</button><span>${l.q}</span><button data-act="qp" data-i="${i}" aria-label="Más">+</button></div><b class="num">${fm(l.p*l.q)}</b></div>`).join('')}
   ${c.permSinISV!==false?`<label class="sw"><span>Factura con ISV</span><input type="checkbox" id="isv" ${S.conISV?'checked':''}></label>`:''}
   <button class="btn gh full" style="margin-top:10px" data-act="libre">+ Agregar línea con descripción libre</button>
@@ -558,10 +558,11 @@ async function confirmSale(){const c=S.cfg;const me=S.vends.find(v=>v.id===S.me.
   if(!fc.ok){S.busy=false;paySheet();toast(fc.msg);return}
   const num=`${pref}-${String(n).padStart(8,'0')}`;const fecha=today();
   const sale={id:'s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),num,n,ts:Date.now(),fecha,vid:me.id,vn:me.n,cli:S.cli.trim()||'Consumidor final',rtn:S.rtn.trim(),conISV:S.conISV,cnum:String(S.cnum||'').trim(),cdir:String(S.cdir||'').trim(),ctel:String(S.ctel||'').trim(),oc:String(S.oc||'').trim(),exo:String(S.exo||'').trim(),com:String(S.com||'').trim(),
-    lines:S.cart.map(l=>({id:l.id,n:l.n,cat:l.cat||'General',q:l.q,p:l.p,c:l.c||0,t:l.t||0})),...t,met:S.pay,rec:S.pay==='efectivo'?(rec||t.total):0,camb:S.pay==='efectivo'?r2((rec||t.total)-t.total):0,ref:S.ref.trim()};
+    lines:S.cart.map(l=>({id:l.id,n:l.n,cat:l.cat||'General',q:l.q,p:l.p,c:l.c||0,t:l.t||0})),...t,met:S.pay,rec:S.pay==='efectivo'?(rec||t.total):0,camb:S.pay==='efectivo'?r2((rec||t.total)-t.total):0,ref:S.ref.trim(),...(S.sust?{reemplaza:S.sust.num}:{})};
   const ok=await w(async()=>{const ref=db.doc('ventas/'+fecha+'_'+me.id);const s=await ref.get();const items=s.exists?[...(s.data().items||[])]:[];
     if(!items.some(x=>x.id===sale.id))items.push(sale);await ref.set({fecha,vid:me.id,vn:me.n,items});await db.doc('vendedores/'+me.id).update({sig:n+1})});
   S.busy=false;if(!ok){paySheet();return}
+  if(S.sust){const o=S.sust;S.sust=null;await w(()=>db.doc('anulaciones/'+o.id).set({ts:Date.now(),fecha:o.fecha,num:o.num,vid:o.vid,mot:'Corregida: reemplazada por '+sale.num,sust:sale.num}));appLog('factura_corregida',o.num+' → '+sale.num)}
   {const u=ls.get('caja.uso')||{};for(const l of sale.lines)u[l.id]=Math.min(500,(u[l.id]||0)+l.q);ls.set('caja.uso',u)}
   if(sale.cli!=='Consumidor final'&&(sale.rtn||fullInv())){const ex=S.clis.find(c=>(sale.rtn&&c.rtn===sale.rtn)||c.n===sale.cli);const d={n:sale.cli,rtn:sale.rtn||ex?.rtn||'',num:sale.cnum||ex?.num||'',dir:sale.cdir||ex?.dir||'',tel:sale.ctel||ex?.tel||'',email:ex?.email||'',emp:ex?.emp||'',ts:Date.now()};
     if(!ex)w(()=>db.collection('clientes').add(d));else if(['rtn','num','dir','tel'].some(k=>(d[k]||'')!==(ex[k]||'')))w(()=>db.doc('clientes/'+ex.id).set(d))}
@@ -583,6 +584,9 @@ function receipt(s,admin){const c=S.cfg,an=S.anul[s.id];
   ${an?`<hr><div class="c"><b>ANULADA</b><br>${esc(an.mot||'')}</div>`:''}</div>
   <button class="btn ${fullInv()?'acc':'gh'} full" style="margin-top:14px" data-act="pdf" data-id="${esc(s.id)}">Factura en PDF (descargar o compartir)</button>${s.pdf?'<p class="mut" style="font-size:13px;margin:6px 0 0;text-align:center">✓ Copia guardada en el servidor</p>':''}
   <div class="row" style="margin-top:10px"><button class="btn gh sp" data-act="copyr" data-id="${esc(s.id)}">Copiar</button><a class="btn gh sp" style="display:grid;place-items:center;text-decoration:none" href="https://wa.me/?text=${encodeURIComponent(rtext(s))}" target="_blank" rel="noopener">WhatsApp</a></div>
+  ${!an&&S.vends.some(v=>v.id===S.user.id)&&(S.user.rol==='dueno'||s.vid===S.user.id)?`<button class="btn gh full" style="margin-top:8px" data-act="corr" data-id="${esc(s.id)}">Corregir esta factura</button>`:''}
+  ${!an&&S.user.rol==='dueno'&&!S.vends.some(v=>v.id===S.user.id)?`<p class="mut" style="font-size:13px;text-align:center;margin:8px 0 0">Para corregirla, ábrala desde el usuario que tiene la caja.</p>`:''}
+  ${an&&an.sust?`<p class="mut" style="text-align:center;margin:8px 0 0">Reemplazada por la factura ${esc(an.sust)}</p>`:''}
   ${admin&&!an?`<button class="btn gh full" style="margin-top:8px;color:var(--acc)" data-act="void" data-id="${esc(s.id)}">Anular factura</button>`:''}
   <button class="btn acc full" style="margin-top:8px" data-act="close">${admin?'Cerrar':'Nueva venta'}</button>`);S.lastR=s}
 
@@ -1177,7 +1181,7 @@ async function drawInvoice(doc,s,c,anul){const G=c.color||'#5e8f29',GR='#f2f2f2'
     const fy=Math.max(by+60.5,223.5);if(c.pie)doc.text(c.pie,PW/2+3,fy,{size:7,bold:true,align:'center',color:'#000000'});
     doc.rect(L,fy+7.2,W,9.8,{fill:GR});
     if(s.met)doc.text(`Forma de pago: ${PAY[s.met]||s.met}${s.ref?' · '+s.ref:''}  ·  Atendió: ${s.vn||''}`,L+2,fy+13,{size:6.5,color:LB});
-    if(anul){doc.text('ANULADA',PW/2-55,175,{size:64,bold:true,color:'#e04a3a',rot:30});if(anul.mot)doc.text('Motivo: '+anul.mot,PW/2,186,{size:9,bold:true,color:'#e04a3a',align:'center'})}}
+    if(anul){doc.text('ANULADA',PW/2-55,175,{size:64,bold:true,color:'#e04a3a',rot:30});if(anul.mot)doc.text('Motivo: '+anul.mot,PW/2,233,{size:9,bold:true,color:'#e04a3a',align:'center'})}}
 }
 async function invoicePdf(sales){const doc=new PDF();let first=true;for(const s of sales){if(!first)doc.addPage();first=false;await drawInvoice(doc,s,S.cfg,S.anul[s.id])}return new Blob([doc.out()],{type:'application/pdf'})}
 async function shareFile(blob,name){const file=new File([blob],name,{type:blob.type});
@@ -1283,6 +1287,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='reset2'){const chk=document.createElement('input');chk.type='checkbox';chk.id='rsig';chk.checked=S.rsig;chk.hidden=true;document.body.appendChild(chk);const k=await doReset();chk.remove();sheet(`<div class="wz wdone"><h2 style="text-align:center">Listo: empezó de cero</h2><p class="wh" style="text-align:center">Se borraron ${k} factura${k===1?'':'s'} de prueba y se guardó un respaldo en Descargas. Ya puede empezar a vender.</p><button class="btn acc full wbig" data-act="close">Terminar</button></div>`);render()}
   else if(A==='fotogo')fotoStart();
   else if(A==='empsheet')empSheet();
+  else if(A==='corr'){const s=allSales().find(x=>x.id===id)||S.lastR;if(!s)return;sheet(`<div class="wz">${aiTop('Corregir factura')}<h2>¿Corregir la factura ${esc(s.num.slice(-8))}?</h2>
+    <p class="wh">Una factura ya emitida no se puede cambiar: el SAR controla su número y sus montos. Lo correcto es <b>anularla y hacer una nueva</b>.</p>
+    <p class="wh">Se abre una venta con todos los datos de esta factura para que corrija lo que estaba mal. Al confirmar sale la nueva con el número siguiente y esta queda <b>anulada</b> con el motivo «Corregida».</p>
+    <button class="btn acc full wbig" data-act="corrsi" data-id="${esc(s.id)}">Sí, corregir</button><button class="btn gh full wbig" style="margin-top:10px" data-act="close">No</button></div>`)}
+  else if(A==='corrsi'){const s=allSales().find(x=>x.id===id)||S.lastR;if(!s)return;
+    S.cart=s.lines.map(l=>({id:l.id,n:l.n,cat:l.cat||'General',p:l.p,c:l.c||0,t:l.t||0,q:l.q}));S.desc=s.desc||0;S.conISV=s.conISV!==false;S.cli=s.cli==='Consumidor final'?'':s.cli;S.rtn=s.rtn||'';S.cnum=s.cnum||'';S.cdir=s.cdir||'';S.ctel=s.ctel||'';S.oc=s.oc||'';S.exo=s.exo||'';S.com=s.com||'';S.pay=s.met||'efectivo';S.ref=s.ref||'';S.rec='';
+    S.sust={id:s.id,num:s.num,fecha:s.fecha,vid:s.vid};S.role='v';S.vtab='vender';render();cartSheet()}
+  else if(A==='corrno'){S.sust=null;S.cart=[];S.desc=0;sheet('');render();toast('Corrección cancelada')}
   else if(A==='uxfer'){const u=S.users.find(x=>x.id===id);const R=empRange(S.cfg);if(!u||!R)return;const pe=R.pref.split('-')[1];
     const same=S.vends.filter(v=>v.pe===pe&&v.id!==id);const me=S.vends.find(v=>v.id===id);const sig=Math.max(R.from,...same.map(v=>+v.sig||1),+(me&&me.pe===pe?me.sig:0)||0);
     if(!b.dataset.sure){b.dataset.sure='1';b.textContent=same.length?`¿Seguro? ${same.map(v=>v.n).join(', ')} ya no podrá facturar aquí. Toque otra vez`:'Toque otra vez para confirmar';return}
@@ -1318,7 +1330,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='cart'){if(S.cart.length)cartSheet();else sheet('')}
   else if(A==='qp'||A==='qm'){const l=S.cart[+b.dataset.i];if(!l)return;if(A==='qp'){const p=S.prods.find(x=>x.id===l.id),st=p&&stockOf(p);const inC=S.cart.filter(x=>x.id===l.id).reduce((s,x)=>s+x.q,0);if(st!==null&&st!==undefined&&inC>=st){toast('No hay más existencia');return}l.q++}else{l.q--;if(l.q<=0)S.cart.splice(+b.dataset.i,1)}
     render();S.cart.length?cartSheet():sheet('')}
-  else if(A==='clear'){S.cart=[];S.desc=0;sheet('');render()}
+  else if(A==='clear'){S.cart=[];S.desc=0;S.sust=null;sheet('');render()}
   else if(A==='topay'){paySheet()}
   else if(A==='pay'){S.pay=k;paySheet()}
   else if(A==='rq'){S.rec=String(b.dataset.v);paySheet()}

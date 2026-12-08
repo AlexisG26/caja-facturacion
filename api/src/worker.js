@@ -246,6 +246,17 @@ async function checkWrite(env, u, col, fullId, data) {
   if (u.rol === 'dueno') return;
   if (!canSeeId(u, fullId)) throw new HttpError(403, 'Solo puedes guardar datos de tu empresa.');
   const id = baseId(fullId);
+  if (col === 'anulaciones') {
+    // El vendedor solo puede anular SU factura cuando la corrige (la reemplaza con otra nueva)
+    if (!data || data.vid !== u.id || !data.sust || !data.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(String(data.fecha))) throw new HttpError(403, 'Solo el dueño puede anular facturas.');
+    const pre = fullId.includes('~') ? fullId.slice(0, fullId.indexOf('~') + 1) : '';
+    const ya = await env.DB.prepare('SELECT 1 FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind('anulaciones', fullId).first();
+    if (ya) throw new HttpError(403, 'Esa factura ya estaba anulada.');
+    const v = await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind('ventas', `${pre}${data.fecha}_${u.id}`).first();
+    let items = []; try { items = JSON.parse(v ? v.data : '{}').items || []; } catch {}
+    if (!items.some((x) => x && x.id === baseId(fullId))) throw new HttpError(403, 'Solo puedes corregir tus propias facturas.');
+    return;
+  }
   if (OWNER_ONLY.has(col) || OWNER_WRITE.has(col)) throw new HttpError(403, 'Solo el dueño puede modificar esto.');
   if (OWN_SUFFIX.has(col) && !id.endsWith('_' + u.id)) throw new HttpError(403, 'Solo puedes guardar tus propios registros.');
   if (col === 'vendedores') {

@@ -146,6 +146,11 @@ r = await call('GET', '/api/logs', { token: T }); t('dueño ve la bitácora con 
   r = await call('PUT', `/api/docs/ventas/aagg~2026-12-07_${AID}`, { token: TA, body: { data: { items: [{ num: '000-002-01-00000050', total: 977.5 }] } } }); t('AAGG guarda su venta', r.s === 200);
   r = await call('PUT', `/api/docs/ventas/2026-12-07_${AID}`, { token: TA, body: { data: { items: [] } } }); t('AAGG no escribe en la tienda → 403', r.s === 403);
   r = await call('PUT', '/api/docs/vendedores/aagg~' + AID, { token: TA, body: { data: { n: 'Ana', pe: '002', sig: 51, act: true } } }); t('AAGG avanza su correlativo', r.s === 200);
+  await call('PUT', `/api/docs/ventas/aagg~2026-12-07_${AID}`, { token: TA, body: { data: { items: [{ id: 'sA1', num: '000-002-01-00000050', total: 977.5 }] } } });
+  r = await call('PUT', '/api/docs/anulaciones/aagg~sA1', { token: TA, body: { data: { mot: 'x', fecha: '2026-12-07', vid: AID } } }); t('vendedor no anula sin reemplazo → 403', r.s === 403);
+  r = await call('PUT', '/api/docs/anulaciones/aagg~sOTRA', { token: TA, body: { data: { mot: 'Corregida', sust: '000-002-01-00000051', fecha: '2026-12-07', vid: AID } } }); t('vendedor no anula facturas que no son suyas → 403', r.s === 403);
+  r = await call('PUT', '/api/docs/anulaciones/aagg~sA1', { token: TA, body: { data: { mot: 'Corregida: reemplazada por 000-002-01-00000051', sust: '000-002-01-00000051', fecha: '2026-12-07', vid: AID } } }); t('vendedor corrige SU factura (anula al reemplazar)', r.s === 200);
+  r = await call('PUT', '/api/docs/anulaciones/aagg~sA1', { token: TA, body: { data: { mot: 'otra', sust: 'x', fecha: '2026-12-07', vid: AID } } }); t('no se puede volver a tocar una anulación → 403', r.s === 403);
   r = await call('PUT', '/api/docs/clientes/aagg~c1', { token: TA, body: { data: { n: 'AMERICAN FOOD AND SNACKS DISTRIBUTORS S.A', rtn: '08019016873351' } } }); t('AAGG guarda clientes', r.s === 200);
   const TT = (await call('POST', '/api/login', { body: { pin: '111111' }, ip: '7.7.7.7' })).j.token;
   r = await call('POST', '/api/users', { token: TT, body: { nombre: 'Tienda 2', rol: 'vendedor', pin: '555555' } }); const TT2 = (await call('POST', '/api/login', { body: { pin: '555555' }, ip: '7.7.7.8' })).j.token;
