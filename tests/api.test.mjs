@@ -133,6 +133,26 @@ r = await call('GET', '/api/logs', { token: T }); t('dueño ve la bitácora con 
   r = await login(); t('Face ID quitado ya no entra', r.s === 401);
   r = await call('GET', '/api/logs', { token: T }); t('bitácora registra Face ID', r.j.logs.some((l) => l.accion === 'login_faceid') && r.j.logs.some((l) => l.accion === 'activar_faceid'));
 }
+// empresas separadas
+{ r = await call('POST', '/api/users', { token: T, body: { nombre: 'Ana AAGG', rol: 'vendedor', pin: '333333', empresa: 'aagg' } }); t('crear usuario de AAGG', r.s === 201 && r.j.usuario.empresa === 'aagg'); const AID = r.j.usuario.id;
+  r = await call('POST', '/api/users', { token: T, body: { nombre: 'X', rol: 'vendedor', pin: '444444', empresa: 'Mala Empresa' } }); t('empresa no válida → 400', r.s === 400);
+  r = await call('POST', '/api/login', { body: { pin: '333333' } }); const TA = r.j.token; t('login trae la empresa del usuario', r.j.usuario.empresa === 'aagg');
+  await call('PUT', '/api/docs/productos/aagg~p1', { token: T, body: { data: { n: 'Hospedaje 5to piso', p: 850 } } });
+  await call('PUT', '/api/docs/config/aagg~main', { token: T, body: { data: { nombre: 'Distribuidora e Inversiones AAGG' } } });
+  await call('PUT', '/api/docs/vendedores/aagg~' + AID, { token: T, body: { data: { n: 'Ana', pe: '002', sig: 50, act: true } } });
+  r = await call('GET', '/api/docs/productos', { token: TA }); t('AAGG solo ve productos de AAGG', r.s === 200 && r.j.docs.length >= 1 && r.j.docs.every((d) => d.id.startsWith('aagg~')));
+  r = await call('GET', '/api/docs/config', { token: TA }); t('AAGG no ve la configuración de la tienda', r.j.docs.every((d) => d.id.startsWith('aagg~')));
+  r = await call('GET', '/api/docs/config/main', { token: TA }); t('AAGG no lee un documento de la tienda → 404', r.s === 404);
+  r = await call('PUT', `/api/docs/ventas/aagg~2026-12-07_${AID}`, { token: TA, body: { data: { items: [{ num: '000-002-01-00000050', total: 977.5 }] } } }); t('AAGG guarda su venta', r.s === 200);
+  r = await call('PUT', `/api/docs/ventas/2026-12-07_${AID}`, { token: TA, body: { data: { items: [] } } }); t('AAGG no escribe en la tienda → 403', r.s === 403);
+  r = await call('PUT', '/api/docs/vendedores/aagg~' + AID, { token: TA, body: { data: { n: 'Ana', pe: '002', sig: 51, act: true } } }); t('AAGG avanza su correlativo', r.s === 200);
+  r = await call('PUT', '/api/docs/clientes/aagg~c1', { token: TA, body: { data: { n: 'AMERICAN FOOD AND SNACKS DISTRIBUTORS S.A', rtn: '08019016873351' } } }); t('AAGG guarda clientes', r.s === 200);
+  const TT = (await call('POST', '/api/login', { body: { pin: '111111' }, ip: '7.7.7.7' })).j.token;
+  r = await call('POST', '/api/users', { token: TT, body: { nombre: 'Tienda 2', rol: 'vendedor', pin: '555555' } }); const TT2 = (await call('POST', '/api/login', { body: { pin: '555555' }, ip: '7.7.7.8' })).j.token;
+  r = await call('GET', '/api/docs/ventas', { token: TT2 }); t('la tienda no ve ventas de AAGG', r.j.docs.every((d) => !d.id.includes('~')));
+  r = await call('GET', '/api/docs/clientes', { token: TT2 }); t('la tienda no ve clientes de AAGG', r.j.docs.every((d) => !d.id.includes('~')));
+  r = await call('GET', '/api/docs/ventas', { token: T }); t('el dueño ve las dos empresas', r.j.docs.some((d) => d.id.startsWith('aagg~')) && r.j.docs.some((d) => !d.id.includes('~')));
+}
 // desactivar
 r = await call('DELETE', '/api/users/' + VID, { token: T }); t('dueño desactiva vendedor', r.s === 200);
 r = await call('GET', '/api/docs/productos', { token: TV }); t('token de usuario desactivado → 401', r.s === 401);

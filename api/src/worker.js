@@ -1,5 +1,17 @@
 // Caja y Facturación · API (Cloudflare Worker, módulo ES)
 const ROLES = ['dueno', 'vendedor'];
+// Empresas: los documentos de la empresa principal ("tienda") no llevan prefijo; los de otra empresa se guardan como "<empresa>~<id>".
+const EMP_RE = /^[a-z0-9]{2,12}$/;
+const empOfId = (id) => (id.includes('~') ? id.slice(0, id.indexOf('~')) : id.startsWith('_') ? '_' : 'tienda');
+const baseId = (id) => (id.includes('~') ? id.slice(id.indexOf('~') + 1) : id);
+const canSeeId = (u, id) => u.rol === 'dueno' || empOfId(id) === (u.empresa || 'tienda');
+let empReady = false;
+async function ensureEmp(env) {
+  if (empReady) return;
+  try { await env.DB.prepare("ALTER TABLE users ADD COLUMN empresa TEXT NOT NULL DEFAULT 'tienda'").run(); } catch (e) { /* ya existe */ }
+  empReady = true;
+}
+const pubUser = (u) => ({ id: u.id, nombre: u.nombre, rol: u.rol, empresa: u.empresa || 'tienda' });
 const COLS = ['config', 'productos', 'vendedores', 'ventas', 'anulaciones', 'cierres', 'movs', 'clientes'];
 const OWNER_ONLY = new Set(['movs']);                              // solo el dueño lee y escribe
 const OWNER_WRITE = new Set(['config', 'productos', 'anulaciones']); // el vendedor solo lee
@@ -35,7 +47,7 @@ async function readToken(env, tok) {
   if (!safeEq(s || '', await hmac(env.TOKEN_SECRET, p))) return null;
   let d; try { d = JSON.parse(new TextDecoder().decode(unb64u(p))); } catch { return null; }
   if (!d.exp || d.exp < Date.now()) return null;
-  const u = await env.DB.prepare('SELECT id, nombre, rol, activo FROM users WHERE id = ?').bind(d.uid).first();
+  const u = await env.DB.prepare('SELECT id, nombre, rol, activo, empresa FROM users WHERE id = ?').bind(d.uid).first();
   if (!u || !u.activo) return null;
   return u;
 }
@@ -145,7 +157,7 @@ async function passkeyLogin(req, env, seg, m) {
   await env.DB.prepare('DELETE FROM login_fails WHERE ip = ?').bind(ip).run();
   const t = await makeToken(env, u);
   await log(env, req, u, 'login_faceid', 'passkeys', pk.id, pk.nombre);
-  return json({ token: t.token, exp: t.exp, usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
+  return json({ token: t.token, exp: t.exp, usuario: pubUser(u) });
 }
 
 // ---------- reconocimiento de productos ----------
@@ -230,13 +242,15 @@ function summary(col, data) {
 }
 
 function canRead(u, col) { return u.rol === 'dueno' || !OWNER_ONLY.has(col); }
-async function checkWrite(env, u, col, id, data) {
+async function checkWrite(env, u, col, fullId, data) {
   if (u.rol === 'dueno') return;
+  if (!canSeeId(u, fullId)) throw new HttpError(403, 'Solo puedes guardar datos de tu empresa.');
+  const id = baseId(fullId);
   if (OWNER_ONLY.has(col) || OWNER_WRITE.has(col)) throw new HttpError(403, 'Solo el dueño puede modificar esto.');
   if (OWN_SUFFIX.has(col) && !id.endsWith('_' + u.id)) throw new HttpError(403, 'Solo puedes guardar tus propios registros.');
   if (col === 'vendedores') {
     if (id !== u.id) throw new HttpError(403, 'Solo puedes actualizar tu propia caja.');
-    const row = await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind(col, id).first();
+    const row = await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind(col, fullId).first();
     if (!row) throw new HttpError(403, 'Tu caja no está configurada. Pide al dueño que la cree.');
     const old = JSON.parse(row.data); const a = { ...old }, b = { ...data }; delete a.sig; delete b.sig;
     if (JSON.stringify(Object.keys(a).sort().map((k) => [k, a[k]])) !== JSON.stringify(Object.keys(b).sort().map((k) => [k, b[k]])) || !(Number(data.sig) >= Number(old.sig || 1)))
@@ -249,6 +263,7 @@ async function route(req, env) {
   const parts = url.pathname.replace(/\/+$/, '').split('/').filter(Boolean); // ['api', ...]
   if (parts[0] !== 'api') throw new HttpError(404, 'Ruta no encontrada.');
   const m = req.method, seg = parts.slice(1);
+  await ensureEmp(env);
 
   if (seg[0] === 'health' && m === 'GET') {
     let db = 'ok'; try { await env.DB.prepare('SELECT 1').first(); } catch (e) { console.error(e); db = 'error'; }
@@ -266,7 +281,7 @@ async function route(req, env) {
     if (!/^\d{6,12}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 6 a 12 dígitos.');
     const u = await createUser(env, nombre, 'dueno', pin);
     await log(env, req, u, 'setup', null, null, 'Dueño creado');
-    return json({ ok: true, usuario: { id: u.id, nombre: u.nombre, rol: u.rol } }, 201);
+    return json({ ok: true, usuario: pubUser(u) }, 201);
   }
 
   if (seg[0] === 'login' && m === 'POST') {
@@ -288,7 +303,7 @@ async function route(req, env) {
     await env.DB.prepare('DELETE FROM login_fails WHERE ip = ?').bind(ip).run();
     const t = await makeToken(env, found);
     await log(env, req, found, 'login');
-    return json({ token: t.token, exp: t.exp, usuario: { id: found.id, nombre: found.nombre, rol: found.rol } });
+    return json({ token: t.token, exp: t.exp, usuario: pubUser(found) });
   }
 
   if (seg[0] === 'passkey' && seg[1] === 'login' && m === 'POST') return passkeyLogin(req, env, seg, m);
@@ -301,7 +316,7 @@ async function route(req, env) {
   const owner = () => { if (u.rol !== 'dueno') throw new HttpError(403, 'Solo el dueño puede hacer esto.'); };
 
   if (seg[0] === 'passkey' || seg[0] === 'passkeys') return passkeyRoutes(req, env, seg, m, u);
-  if (seg[0] === 'me' && m === 'GET') return json({ usuario: { id: u.id, nombre: u.nombre, rol: u.rol } });
+  if (seg[0] === 'me' && m === 'GET') return json({ usuario: pubUser(u) });
 
   if (seg[0] === 'codigo' && seg[1] && m === 'GET') {
     // Busca un código de barras en Open Food Facts (gratis, sin clave)
@@ -393,13 +408,13 @@ async function route(req, env) {
     if (seg.length === 2 && m === 'GET') {
       const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
       const { results } = await env.DB.prepare('SELECT id, data, updated_at, updated_by, deleted FROM docs WHERE col = ? AND updated_at > ? ORDER BY updated_at LIMIT 5000').bind(col, since).all();
-      return json({ col, now: Date.now(), docs: results.map((r) => ({ id: r.id, data: r.deleted ? null : JSON.parse(r.data), updated_at: r.updated_at, updated_by: r.updated_by, deleted: !!r.deleted })) });
+      return json({ col, now: Date.now(), docs: results.filter((r) => canSeeId(u, r.id)).map((r) => ({ id: r.id, data: r.deleted ? null : JSON.parse(r.data), updated_at: r.updated_at, updated_by: r.updated_by, deleted: !!r.deleted })) });
     }
     const id = seg.slice(2).join('/');
     if (seg.length !== 3 || !ID_RE.test(id)) throw new HttpError(400, 'Identificador no válido.');
     if (m === 'GET') {
       const r = await env.DB.prepare('SELECT data, updated_at, deleted FROM docs WHERE col = ? AND id = ?').bind(col, id).first();
-      if (!r || r.deleted) throw new HttpError(404, 'No existe.');
+      if (!r || r.deleted || !canSeeId(u, id)) throw new HttpError(404, 'No existe.');
       return json({ id, data: JSON.parse(r.data), updated_at: r.updated_at });
     }
     if (m === 'PUT') {
@@ -474,19 +489,20 @@ async function route(req, env) {
   if (seg[0] === 'users') {
     owner();
     if (m === 'GET' && seg.length === 1) {
-      const { results } = await env.DB.prepare('SELECT id, nombre, rol, activo, creado FROM users ORDER BY creado').all();
+      const { results } = await env.DB.prepare('SELECT id, nombre, rol, activo, creado, empresa FROM users ORDER BY creado').all();
       return json({ users: results.map((r) => ({ ...r, activo: !!r.activo })) });
     }
     if (m === 'POST' && seg.length === 1) {
       const b = await body(req);
-      const nombre = String(b.nombre || '').trim(), rol = String(b.rol || ''), pin = String(b.pin || '');
+      const nombre = String(b.nombre || '').trim(), rol = String(b.rol || ''), pin = String(b.pin || ''), empresa = rol === 'dueno' ? 'tienda' : String(b.empresa || 'tienda');
       if (!nombre) throw new HttpError(400, 'Escribe el nombre.');
       if (!ROLES.includes(rol)) throw new HttpError(400, 'Rol no válido.');
+      if (!EMP_RE.test(empresa)) throw new HttpError(400, 'Empresa no válida.');
       if (!/^\d{6,12}$/.test(pin)) throw new HttpError(400, 'El PIN debe tener de 6 a 12 dígitos.');
       await pinFree(env, pin);
-      const nu = await createUser(env, nombre, rol, pin);
-      await log(env, req, u, 'crear_usuario', 'users', nu.id, `${nombre} (${rol})`);
-      return json({ ok: true, usuario: { id: nu.id, nombre, rol, activo: true } }, 201);
+      const nu = await createUser(env, nombre, rol, pin, empresa);
+      await log(env, req, u, 'crear_usuario', 'users', nu.id, `${nombre} (${rol}, ${empresa})`);
+      return json({ ok: true, usuario: { id: nu.id, nombre, rol, empresa, activo: true } }, 201);
     }
     if (m === 'POST' && seg.length === 2) {
       const id = seg[1];
@@ -494,6 +510,7 @@ async function route(req, env) {
       if (!row) throw new HttpError(404, 'El usuario no existe.');
       const b = await body(req);
       if (b.nombre !== undefined) { const n = String(b.nombre).trim(); if (!n) throw new HttpError(400, 'Escribe el nombre.'); await env.DB.prepare('UPDATE users SET nombre = ? WHERE id = ?').bind(n, id).run(); }
+      if (b.empresa !== undefined) { const e = String(b.empresa); if (!EMP_RE.test(e)) throw new HttpError(400, 'Empresa no válida.'); await env.DB.prepare('UPDATE users SET empresa = ? WHERE id = ?').bind(e, id).run(); }
       if (b.activo !== undefined) {
         if (!b.activo && id === u.id) throw new HttpError(400, 'No puedes desactivarte a ti mismo.');
         await env.DB.prepare('UPDATE users SET activo = ? WHERE id = ?').bind(b.activo ? 1 : 0, id).run();
@@ -522,10 +539,10 @@ async function pinFree(env, pin, exceptId) {
   const { results } = await env.DB.prepare('SELECT id, pin_hash, salt FROM users').all();
   for (const r of results) if (r.id !== exceptId && safeEq(await hashPin(pin, r.salt), r.pin_hash)) throw new HttpError(409, 'Ese PIN ya lo usa otra persona. Elige otro.');
 }
-async function createUser(env, nombre, rol, pin) {
+async function createUser(env, nombre, rol, pin, empresa = 'tienda') {
   const id = 'u' + hex(rand(6)), salt = hex(rand(16));
-  await env.DB.prepare('INSERT INTO users (id, nombre, rol, pin_hash, salt, activo, creado) VALUES (?,?,?,?,?,1,?)').bind(id, nombre, rol, await hashPin(pin, salt), salt, Date.now()).run();
-  return { id, nombre, rol };
+  await env.DB.prepare('INSERT INTO users (id, nombre, rol, pin_hash, salt, activo, creado, empresa) VALUES (?,?,?,?,?,1,?,?)').bind(id, nombre, rol, await hashPin(pin, salt), salt, Date.now(), empresa).run();
+  return { id, nombre, rol, empresa };
 }
 
 export default {

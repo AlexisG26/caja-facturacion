@@ -29,9 +29,10 @@ tests/                  pruebas: API con D1 simulada (node:sqlite) y navegador c
 
 ## Pruebas locales
 ```
-node tests/api.test.mjs          # API: 80 pruebas
+node tests/api.test.mjs          # API: 93 pruebas
 node tests/server.mjs &          # API simulada :8787 + sitio :8080
 python3 tests/e2e.py             # navegador: 31 pruebas
 python3 tests/faceid.py          # Face ID con autenticador virtual
+python3 tests/aagg.py            # segunda empresa (AAGG): factura completa, PDF, rango, cierre de mes
 MOCK_AI=1 node tests/server.mjs & python3 tests/foto.py   # productos por foto (IA simulada)
 ```
