@@ -297,6 +297,7 @@ table{font-size:15px}th{border-bottom:.5px solid var(--ln);color:var(--mut);font
 .aisave{position:sticky;bottom:0;padding:12px 0 calc(4px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 30%)}
 .empb{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
 .fbox{background:var(--pn);border-radius:12px;padding:2px 14px 14px}
+.note{color:var(--ink)}.note.bad{background:light-dark(#ffe5e2,#4a1d18);color:light-dark(#7a1c12,#ffd9d3)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -823,13 +824,15 @@ function vUsuarios(){if(!Array.isArray(S.users)){loadUsers();return '<p class="m
   return (S.usersErr?`<div class="note">${esc(S.usersErr)}</div>`:'')+tbl(['Nombre','Rol','Próxima factura','Estado'],rows,'Aún no hay usuarios.')
   +`<p class="mut" style="font-size:14px">Cada persona entra con su propio PIN de 6 dígitos o más. El vendedor solo vende, factura y hace su cierre; el dueño ve y cambia todo. Quien tenga caja asignada puede vender y lleva su propio correlativo de facturas.</p>`}
 function userSheet(id){const u=id?S.users.find(x=>x.id===id):{nombre:'',rol:'vendedor',activo:true};if(!u)return;const cj=id?S.vends.find(v=>v.id===id):null;const me=id===SES.usuario.id;
-  const npe=String(Math.max(0,...S.vends.map(v=>+v.pe||0))+1).padStart(3,'0');
+  const RR=empRange(S.cfg),rpe=RR?RR.pref.split('-')[1]:null,holder=rpe&&S.vends.find(v=>v.pe===rpe&&v.id!==id);
+  const npe=rpe&&!holder?rpe:String(Math.max(0,...S.vends.map(v=>+v.pe||0))+1).padStart(3,'0');
   sheet(`<div class="shh"><h2>${id?esc(u.nombre):'Nuevo usuario'}</h2>${closeBtn}</div><form data-form="user" data-id="${esc(id||'')}">
   <label for="un">Nombre</label><input id="un" required value="${esc(u.nombre)}">
   ${id?'':`<label for="ur">Rol</label><select id="ur"><option value="vendedor">Vendedor de ${esc(empCur().corto||empCur().nombre)}: vende, factura y hace su cierre</option><option value="dueno">Dueño: acceso completo</option></select>`}
   <label for="up">${id?'Nuevo PIN (déjalo vacío para no cambiarlo)':'PIN (6 dígitos o más)'}</label><input id="up" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{6,12}" ${id?'':'required'}>
   ${id&&!me?`<label class="sw"><span>Usuario activo</span><input type="checkbox" id="ua" ${u.activo?'checked':''}></label>`:''}
-  <h3 style="margin:18px 0 0">Caja</h3><label class="sw"><span>Puede vender (tiene caja)</span><input type="checkbox" id="uc" ${cj||!id&&u.rol==='vendedor'?'checked':''}></label>
+  <h3 style="margin:18px 0 0">Caja</h3>
+  ${id&&rpe&&(!cj||cj.pe!==rpe)?`<div class="note"><b>Para facturar en ${esc(empCur().corto||'esta empresa')}</b> este usuario necesita la caja ${rpe}, que es la que autoriza el CAI del SAR${holder?` (ahora la tiene ${esc(holder.n)})`:''}.<button type="button" class="btn acc full" style="margin-top:10px" data-act="uxfer" data-id="${esc(id)}">Pasarle la caja ${rpe}${holder?' a '+esc(u.nombre.split(' ')[0]):''}</button></div>`:''}<label class="sw"><span>Puede vender (tiene caja)</span><input type="checkbox" id="uc" ${cj||!id&&u.rol==='vendedor'?'checked':''}></label>
   <div class="g2"><div><label for="upe">Punto de emisión</label><input id="upe" inputmode="numeric" pattern="[0-9]{3}" value="${esc(cj?.pe||npe)}"></div><div><label for="us">Próximo número</label><input id="us" inputmode="numeric" value="${esc(cj?.sig||1)}"></div></div>
   <div style="height:14px"></div><button class="btn acc full">Guardar</button></form>`)}
 async function saveUser(f){const id=f.dataset.id;const v=x=>($('#'+x)?.value||'').trim();const pin=v('up');
@@ -1084,7 +1087,7 @@ function fiscalCheck(c,pref,n){const R=empRange(c);const t=today();const out={ok
   if(c.fLimite){const d=Math.ceil((new Date(c.fLimite+'T23:59')-Date.now())/864e5);if(d<=30)out.warn=(out.warn?out.warn+' ':'')+`El CAI vence en ${d} día${d===1?'':'s'} (${fdate(c.fLimite)}).`}
   return out}
 function fiscalBanner(){const c=S.cfg;if(!c||(!c.cai&&!c.rDesde))return '';const cj=S.vends.find(v=>v.id===S.user?.id)||S.vends[0];const R=empRange(c);const n=Math.max(+(cj?.sig||1),R?R.from:1);
-  const f=fiscalCheck(c,cj?`${c.est||'000'}-${cj.pe||'001'}-01`:null,n);return !f.ok?`<div class="note" style="background:#ffe5e2"><b>No se puede facturar:</b> ${esc(f.msg)}</div>`:f.warn?`<div class="note">${esc(f.warn)}</div>`:''}
+  const f=fiscalCheck(c,cj?`${c.est||'000'}-${cj.pe||'001'}-01`:null,n);if(!f.ok&&S.user?.rol!=='dueno'&&/punto de emisión/.test(f.msg))f.msg=`Esta caja todavía no puede facturar. Pídale al dueño que le pase la caja ${R?R.pref.split('-')[1]:''} en «Usuarios y cajas».`;return !f.ok?`<div class="note bad"><b>No se puede facturar:</b> ${esc(f.msg)}</div>`:f.warn?`<div class="note">${esc(f.warn)}</div>`:''}
 
 /* ---------- PDF propio (sin bibliotecas): texto Helvetica, rectángulos, líneas, imágenes JPEG ---------- */
 const MM=72/25.4,PW=215.9,PGH=279.4;
@@ -1280,6 +1283,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   else if(A==='reset2'){const chk=document.createElement('input');chk.type='checkbox';chk.id='rsig';chk.checked=S.rsig;chk.hidden=true;document.body.appendChild(chk);const k=await doReset();chk.remove();sheet(`<div class="wz wdone"><h2 style="text-align:center">Listo: empezó de cero</h2><p class="wh" style="text-align:center">Se borraron ${k} factura${k===1?'':'s'} de prueba y se guardó un respaldo en Descargas. Ya puede empezar a vender.</p><button class="btn acc full wbig" data-act="close">Terminar</button></div>`);render()}
   else if(A==='fotogo')fotoStart();
   else if(A==='empsheet')empSheet();
+  else if(A==='uxfer'){const u=S.users.find(x=>x.id===id);const R=empRange(S.cfg);if(!u||!R)return;const pe=R.pref.split('-')[1];
+    const same=S.vends.filter(v=>v.pe===pe&&v.id!==id);const me=S.vends.find(v=>v.id===id);const sig=Math.max(R.from,...same.map(v=>+v.sig||1),+(me&&me.pe===pe?me.sig:0)||0);
+    if(!b.dataset.sure){b.dataset.sure='1';b.textContent=same.length?`¿Seguro? ${same.map(v=>v.n).join(', ')} ya no podrá facturar aquí. Toque otra vez`:'Toque otra vez para confirmar';return}
+    for(const v of same)await db.doc('vendedores/'+v.id).delete();await db.doc('vendedores/'+id).set({n:u.nombre,pe,sig,act:true});appLog('caja_asignada',`${u.nombre}: caja ${pe}, sigue ${sig}`);
+    sheet(`<div class="wz wdone"><h2 style="text-align:center">Listo</h2><p class="wh" style="text-align:center">${esc(u.nombre)} ya tiene la caja ${pe}.<br>Su próxima factura será la <b>${esc(R.pref)}-${String(sig).padStart(8,'0')}</b>.</p><button class="btn acc full wbig" data-act="close">Terminar</button></div>`);S.users=null;render()}
   else if(A==='mesx'){try{await mesExcel()}catch(e){console.error(e);toast('No se pudo crear el Excel')}}
   else if(A==='mespdf'){try{await mesPdf()}catch(e){console.error(e);toast('No se pudo crear el PDF')}}
   else if(A==='meszip'){try{await mesZip()}catch(e){console.error(e);toast('No se pudo crear el ZIP')}}
