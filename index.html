@@ -1454,6 +1454,7 @@ document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.matches&&t.matc
 /* ---------- ventas y depósitos (control diario: venta, pagos tomados de la venta, depósito con comprobante) ---------- */
 const DTIPOS=['Planilla','Compras','Gas y servicios','Anticipo','Otro'];
 const DPLAN=[{n:'Cocinera',m:2500},{n:'Sulmi',m:3500},{n:'Ayudante',m:400},{n:'Empleada (día)',m:400}];
+const diaLbl=f=>'Día '+(+String(f).slice(8,10))+' de '+MESN[+String(f).slice(5,7)-1];
 const MESN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
 const dPlan=()=>Array.isArray(S.cfg?.planilla)&&S.cfg.planilla.length?S.cfg.planilla:DPLAN;
 const dSumG=g=>r2((g||[]).reduce((a,x)=>a+(+x.monto||0),0));
@@ -1475,14 +1476,14 @@ V.depositos=function(){if(!S.dmes)S.dmes=today().slice(0,7);const all=Object.val
   const imp=!all.length&&EMP==='tienda'?`<div class="panel" style="margin-bottom:14px"><h2>Pasar la libreta</h2><p class="mut" style="margin-top:0">Septiembre a diciembre de 2026 (90 días) ya están revisados y cuadrados con los totales de la libreta. Los 11 días con tachones quedan en «Por revisar».</p><button class="btn acc full" data-act="dv-imp">Pasar los 90 días</button></div>`:'';
   const rev=Object.entries(S.dias||{}).filter(([,d])=>d.revisar&&!d.cerrado).sort((a,b)=>a[0]<b[0]?-1:1);
   const revH=rev.length?`<h2 class="gh2" style="margin-top:4px">Por revisar (${rev.length})</h2><p class="mut" style="margin:-4px 2px 10px;font-size:15px">Montos con tachones o poco claros. Corrige si hace falta y confirma: el día queda cerrado y nadie lo puede cambiar.</p>
-   <form data-form="drev" onsubmit="return false"><div class="dvrev">${rev.map(([id,d])=>`<div class="panel dvrc" data-id="${esc(id)}"><b>${+id.slice(8)} de ${MESN[+id.slice(5,7)-1]}</b><p class="mut">${esc(d.revisar)}</p>
+   <form data-form="drev" onsubmit="return false"><div class="dvrev">${rev.map(([id,d])=>`<div class="panel dvrc" data-id="${esc(id)}"><b>${diaLbl(id)}</b><p class="mut">${esc(d.revisar)}</p>
    <label for="rv-${esc(id)}">Venta en efectivo</label><input id="rv-${esc(id)}" data-k="ef" inputmode="decimal" value="${esc(d.efectivo)}">
    ${+d.transferencia?`<label>Transferencia</label><input data-k="tr" inputmode="decimal" value="${esc(d.transferencia)}">`:''}
    <div class="row" style="margin-top:8px"><span class="mut sp">Pagos ${fm(dSumG(d.gastos))}</span><b class="num" data-dep>Depósito ${fm(dDep(d))}</b></div>
    <button type="button" class="btn full" style="margin-top:10px" data-act="dv-rok" data-id="${esc(id)}">Confirmar y cerrar</button></div>`).join('')}</div></form>`:'';
   const list=dMesDias(),t=dTot(list);
   const rows=list.map(d=>{const p=dSumG(d.gastos),[st,cl]=dEstado(d),det=[...(d.gastos||[]).map(x=>x.desc||x.tipo),d.nota].filter(Boolean).join(' · ');
-    return `<tr class="click" data-act="dv-edit" data-id="${esc(d.id)}"><td><b>${+d.id.slice(8)}</b>${det?`<br><small class="mut">${esc(det)}</small>`:''}</td><td class="n">${fm(d.efectivo)}</td><td class="n">${+d.transferencia?fm(d.transferencia):'—'}</td><td class="n" style="color:var(--acc)">${p?'− '+fm(p):'—'}</td><td class="n"><b>${fm(dDep(d))}</b></td><td><span class="tag ${cl}">${st}</span></td></tr>`});
+    return `<tr class="click" data-act="dv-edit" data-id="${esc(d.id)}"><td style="white-space:nowrap"><b>${diaLbl(d.id)}</b>${det?`<br><small class="mut">${esc(det)}</small>`:''}</td><td class="n">${fm(d.efectivo)}</td><td class="n">${+d.transferencia?fm(d.transferencia):'—'}</td><td class="n" style="color:var(--acc)">${p?'− '+fm(p):'—'}</td><td class="n"><b>${fm(dDep(d))}</b></td><td><span class="tag ${cl}">${st}</span></td></tr>`});
   if(list.length)rows.push(`<tr class="trow"><td>Total</td><td class="n">${fm(t.ef)}</td><td class="n">${fm(t.tr)}</td><td class="n">${fm(t.pg)}</td><td class="n">${fm(t.dep)}</td><td></td></tr>`);
   const tipos=Object.entries(t.tipos).sort((a,b)=>b[1]-a[1]);const cerrables=list.filter(d=>!d.cerrado&&!d.revisar&&dEstado(d)[0]!=='Falta depositar').length;
   return `${imp}${revH}
@@ -1503,14 +1504,14 @@ function dSheet(f){f=f||today();const d=S.dias[f];
   DV={f,nuevo:!d,ef:d?d.efectivo:'',tr:d?d.transferencia||'':'',g:(d?.gastos||[]).map(x=>({...x})),pag:!!(d?.gastos||[]).length,comp:d?.comp?{...d.comp}:{},nota:d?.nota||'',caja:d?.caja||null,origen:d?.origen||'manual'};
   if(d&&d.cerrado)return dSheetRO(f,d);dDraw()}
 function dSheetRO(f,d){const p=dSumG(d.gastos);
-  sheet(`<div class="shh"><h2>${+f.slice(8)} de ${MESN[+f.slice(5,7)-1]}</h2>${closeBtn}</div><p class="note">🔒 Verificado y cerrado${d.cerradoEn?' el '+new Date(d.cerradoEn).toLocaleDateString('es-HN'):''}. Ya no se puede cambiar.</p>
+  sheet(`<div class="shh"><h2>${diaLbl(f)}</h2>${closeBtn}</div><p class="note">🔒 Verificado y cerrado${d.cerradoEn?' el '+new Date(d.cerradoEn).toLocaleDateString('es-HN'):''}. Ya no se puede cambiar.</p>
   <div class="tot num"><div><span>Venta en efectivo</span><b>${fm(d.efectivo)}</b></div>${(d.gastos||[]).map(x=>`<div style="color:var(--acc)"><span>− ${esc(x.desc||x.tipo)}</span><span>${fm(x.monto)}</span></div>`).join('')}<div class="big"><span>Depósito</span><span>${fm(dDep(d))}</span></div>${+d.transferencia?`<div class="mut"><span>Transferencias</span><span>${fm(d.transferencia)}</span></div>`:''}</div>
   ${d.comp&&(d.comp.ref||d.comp.monto)?`<p>Boleta: <b>${esc(d.comp.ref||'—')}</b>${d.comp.monto?' · '+fm(d.comp.monto):''}</p>`:''}${d.comp&&d.comp.key?`<img id="dvimg" alt="Comprobante de depósito" style="width:100%;border-radius:12px;margin-top:8px">`:''}
   ${d.textoRevision?`<p class="mut" style="font-size:14px">Revisión: ${esc(d.textoRevision)}</p>`:''}${d.nota?`<p class="mut" style="font-size:14px">Nota: ${esc(d.nota)}</p>`:''}`);
   if(d.comp&&d.comp.key)dImg(d.comp.key)}
 async function dImg(key){try{const r=await fetch(API+'/api/files/'+key.split('/').map(encodeURIComponent).join('/'),{headers:{Authorization:'Bearer '+SES.token}});if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob());const im=$('#dvimg');if(im)im.src=u}catch(e){const im=$('#dvimg');if(im)im.replaceWith(Object.assign(document.createElement('p'),{className:'mut',textContent:'No se pudo cargar la foto (revise la conexión).'}))}}
 function dDraw(){const f=DV.f,cj=dCaja(f),plan=dPlan();
-  sheet(`<div class="shh"><h2>${DV.nuevo?'Registrar día':'Día '+(+f.slice(8))+' de '+MESN[+f.slice(5,7)-1]}</h2>${closeBtn}</div>
+  sheet(`<div class="shh"><h2>${DV.nuevo?'Registrar día':diaLbl(f)}</h2>${closeBtn}</div>
   <div class="g2"><div><label for="dvf">Fecha</label><input type="date" id="dvf" value="${esc(f)}" ${DV.nuevo?'':'disabled'}></div><div><label for="dvn">Nota</label><input id="dvn" value="${esc(DV.nota)}" placeholder="Opcional"></div></div>
   <div class="g2"><div><label for="dve">Venta en efectivo</label><input id="dve" data-dv inputmode="decimal" value="${esc(DV.ef)}" placeholder="0.00"></div><div><label for="dvt">Transferencias</label><input id="dvt" data-dv inputmode="decimal" value="${esc(DV.tr)}" placeholder="0.00"></div></div>
   <div class="panel dvcaja">${cj.n||cj.cont!=null?`<b>La caja registró ese día</b><div class="row num" style="gap:14px;margin:4px 0 8px;font-size:15px"><span>Efectivo ${fm(cj.ef)}</span><span>Otras formas ${fm(cj.ot)}</span>${cj.cont!=null?`<span>Contado en cierre ${fm(cj.cont)}</span>`:''}</div><div id="dvver"></div><button type="button" class="btn gh sm" data-act="dv-caja">Usar los montos de la caja</button>`
@@ -1582,7 +1583,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act^
     document.activeElement?.blur?.();if(await dPut(n)){appLog('ventas_deposito_revisado',id+' '+fm(n.efectivo));toast('Confirmado y cerrado')}render()}
   else if(A==='cmes'){const L=dMesDias().filter(d=>!d.cerrado&&!d.revisar&&dEstado(d)[0]!=='Falta depositar');if(!L.length)return;if(!sure(`Toque otra vez para cerrar ${L.length} días`))return;
     for(const d of L){const{id:_,...x}=d;await dPut({...x,cerrado:true,cerradoEn:Date.now()})}appLog('ventas_deposito_mes_cerrado',S.dmes+' · '+L.length+' días');toast(L.length+' días verificados y cerrados');render()}
-  else if(A==='copy'){const L=dMesDias(),t=dTot(L);const txt=`Ventas y depósitos · ${dMesLbl(S.dmes)}\n`+L.map(d=>{const p=dSumG(d.gastos);return `${+d.id.slice(8)}: venta ${fm(d.efectivo)}${+d.transferencia?' + transf. '+fm(d.transferencia):''}${p?' − pagos '+fm(p):''} = depósito ${fm(dDep(d))}${d.cerrado?' ✓':''}`}).join('\n')+`\n\nEfectivo: ${fm(t.ef)}\nTransferencias: ${fm(t.tr)}\nVenta total: ${fm(t.ef+t.tr)}\nPagos: ${fm(t.pg)}\nDepósitos: ${fm(t.dep)}`;
+  else if(A==='copy'){const L=dMesDias(),t=dTot(L);const txt=`Ventas y depósitos · ${dMesLbl(S.dmes)}\n`+L.map(d=>{const p=dSumG(d.gastos);return `${diaLbl(d.id)}: venta ${fm(d.efectivo)}${+d.transferencia?' + transf. '+fm(d.transferencia):''}${p?' − pagos '+fm(p):''} = depósito ${fm(dDep(d))}${d.cerrado?' ✓':''}`}).join('\n')+`\n\nEfectivo: ${fm(t.ef)}\nTransferencias: ${fm(t.tr)}\nVenta total: ${fm(t.ef+t.tr)}\nPagos: ${fm(t.pg)}\nDepósitos: ${fm(t.dep)}`;
     try{await navigator.clipboard.writeText(txt);toast('Resumen copiado')}catch(err){toast('No se pudo copiar')}}
   else if(A==='plan')dPlanSheet();
   else if(A==='padd'){S.dvPlan.push({n:'',m:0});S.dvPlanDraw()}
