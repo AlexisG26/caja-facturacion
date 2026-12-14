@@ -1463,6 +1463,40 @@ const dNum=v=>{const x=parseFloat(String(v??'').replace(/,/g,'').replace(/[^0-9.
 const dMesLbl=m=>{const[y,mm]=m.split('-');return MESN[+mm-1][0].toUpperCase()+MESN[+mm-1].slice(1)+' '+y};
 function dEstado(d){if(d.cerrado)return['🔒 Verificado','ok'];if(d.revisar)return['Por revisar','red'];
   if(d.comp&&(d.comp.key||d.comp.ref))return['Depositado','ok'];if(d.depositado&&d.origen==='libreta')return['Libreta',''];return['Falta depositar','red']}
+/* PDF del mes con la forma del libro de ventas (libreta de contador) */
+function libroPdf(m){const L=Object.entries(S.dias||{}).filter(([id])=>id.startsWith(m)).map(([id,d])=>({id,...d})).sort((a,b)=>a.id<b.id?-1:1),t=dTot(L);
+  const doc=new PDF(),AZ='#a9bde3',RJ='#e3a3ad',TX='#1d2a44',GR='#6b7280',X0=10,X1=206,XD=20,XM=30,XA=128,XC=152,XE=160,XT=196,TOP=36,RH=7.2,BOT=266;
+  const nf=v=>Number(v||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const ent=v=>Number(Math.trunc(Math.abs(v)||0)).toLocaleString('en-US'),cen=v=>String(Math.round(Math.abs(v)*100)%100).padStart(2,'0');
+  let pg=0,y;
+  const hoja=()=>{if(pg)doc.addPage();pg++;
+    doc.text(`Ventas ${dMesLbl(m)}`,PW/2,22,{size:15,bold:true,color:TX,align:'center'});
+    doc.text(S.cfg?.nombre||'',X0,14,{size:8,color:GR});doc.text('Página '+pg,X1,14,{size:8,color:GR,align:'right'});
+    doc.line(X0,TOP-RH-1.2,X1,TOP-RH-1.2,AZ,.5);doc.line(X0,TOP-RH,X1,TOP-RH,AZ,.5);
+    for(let yy=TOP;yy<=BOT+.1;yy+=RH)doc.line(X0,yy,X1,yy,AZ,.2);
+    for(const x of[XD,XM,XA,XC,XE,XT])doc.line(x,TOP-RH,x,BOT+6,RJ,.25);
+    doc.text('Día',(X0+XD)/2,TOP-2,{size:6.5,color:GR,align:'center'});doc.text('Mes',(XD+XM)/2,TOP-2,{size:6.5,color:GR,align:'center'});doc.text('Descripción',XM+2,TOP-2,{size:6.5,color:GR});
+    doc.text('Venta',XC-1,TOP-2,{size:6.5,color:GR,align:'right'});doc.text('Totales',XT-1,TOP-2,{size:6.5,color:GR,align:'right'});y=TOP};
+  const fila=(o)=>{if(y+RH>BOT)hoja();const b=y+RH-2;
+    if(o.d)doc.text(o.d,(X0+XD)/2,b,{size:9.5,color:TX,align:'center'});if(o.m)doc.text(o.m,(XD+XM)/2,b,{size:9.5,color:TX,align:'center'});
+    if(o.t)doc.text(o.t,XM+2+(o.ind||0),b,{size:o.small?8:9.5,color:o.gris?GR:TX,bold:!!o.bold,ital:!!o.ital});
+    if(o.mid!=null){doc.text((o.neg?'- ':'')+'L '+nf(o.mid),XA-2,b,{size:9,color:o.neg?'#b4232c':TX,bold:!!o.bold,align:'right'});if(o.raya)doc.line(XA-34,y+.8,XA-2,y+.8,TX,.25)}
+    if(o.v!=null){doc.text(ent(o.v),XC-1.5,b,{size:9.5,color:TX,bold:!!o.bold,align:'right'});doc.text(cen(o.v),(XC+XE)/2,b,{size:9,color:TX,bold:!!o.bold,align:'center'})}
+    if(o.tot!=null){doc.text(ent(o.tot),XT-1.5,b,{size:9.5,color:TX,bold:!!o.bold,align:'right'});doc.text(cen(o.tot),(XT+X1)/2,b,{size:9,color:TX,bold:!!o.bold,align:'center'});if(o.raya)doc.line(XE+2,y+.8,X1,y+.8,TX,.3)}
+    y+=RH};
+  hoja();
+  if(!L.length)fila({t:'No hay días registrados este mes.',gris:true});
+  for(const d of L){const dd=String(+d.id.slice(8)),mm=String(+d.id.slice(5,7)),tr=+d.transferencia||0,g=d.gastos||[];
+    fila({d:dd,m:mm,t:tr?'Ventas efectivo':'Ventas',v:+d.efectivo||0});
+    if(tr)fila({t:'Venta por transferencia',ind:4,v:tr});
+    g.forEach((x,i)=>fila({t:x.desc||x.tipo||'Pago',ind:8,mid:+x.monto||0,neg:true}));
+    const ref=d.comp&&d.comp.ref?'  (boleta '+d.comp.ref+')':'';
+    if(g.length)fila({t:'Depósito'+ref,ind:42,mid:dDep(d),raya:true,bold:true});else if(ref)fila({t:'Depositado'+ref,ind:42,gris:true,small:true});
+    if(d.nota)fila({t:String(d.nota).slice(0,70),ind:8,ital:true,gris:true,small:true})}
+  fila({});
+  fila({t:'Sub-total (ventas en efectivo)',ind:40,tot:t.ef});fila({t:'Transferencias',ind:40,tot:t.tr});fila({t:'Total ventas del mes',ind:40,tot:r2(t.ef+t.tr),raya:true,bold:true});
+  fila({});fila({t:'Pagos tomados de la venta',ind:40,tot:t.pg});fila({t:'Total depositado',ind:40,tot:t.dep,bold:true});
+  return new Blob([doc.out()],{type:'application/pdf'})}
 /* lo que dice la caja ese día: facturas válidas y cierres */
 function dCaja(f){let ef=0,ot=0,n=0;for(const[,x]of empDocs('ventas')){const v=x.d;if(!v||v.fecha!==f)continue;for(const s of v.items||[]){if(S.anul[s.id])continue;n++;if(s.met==='efectivo')ef+=+s.total||0;else ot+=+s.total||0}}
   let cont=null;for(const[,x]of empDocs('cierres')){const c=x.d;if(c&&c.fecha===f)cont=(cont||0)+(+c.cont||0)}
@@ -1494,7 +1528,7 @@ V.depositos=function(){if(!S.dmes)S.dmes=today().slice(0,7);const all=Object.val
   <div class="kpi"><span>Depósitos</span><b class="num">${fm(t.dep)}</b><small>${t.sinc?`${t.sinc} día${t.sinc===1?'':'s'} sin comprobante (${fm(t.falta)})`:'Todo depositado'}</small></div></div>
   <h2 class="gh2">Días del mes</h2>${tbl(['Día','>Efectivo','>Transf.','>Pagos','>Depósito','Estado'],rows,'No hay días registrados este mes. Toque «Registrar día».')}
   <div class="cols"><div class="panel"><h2>¿En qué se fue el dinero?</h2>${hbars(tipos)}${t.ef?`<p class="mut" style="font-size:14px">${Math.round(t.pg/t.ef*100)}% del efectivo se usó para pagos.</p>`:''}</div>
-  <div class="panel"><h2>Mes</h2><button class="btn gh full" data-act="dv-copy">Copiar resumen</button><div style="height:10px"></div>
+  <div class="panel"><h2>Mes</h2><button class="btn acc full" data-act="dv-libro">Sacar PDF del mes (como la libreta)</button><div style="height:10px"></div><button class="btn gh full" data-act="dv-copy">Copiar resumen</button><div style="height:10px"></div>
   <button class="btn full" data-act="dv-cmes" ${cerrables?'':'disabled'}>Verificar y cerrar el mes (${cerrables} día${cerrables===1?'':'s'})</button><p class="mut" style="font-size:13px;margin-bottom:0">Cierra los días depositados que no estén por revisar. Los días sin comprobante o por revisar quedan abiertos.</p>
   <div style="height:10px"></div><button class="btn gh full" data-act="dv-plan">Empleados y pagos habituales</button></div></div>`};
 
@@ -1583,6 +1617,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act^
     document.activeElement?.blur?.();if(await dPut(n)){appLog('ventas_deposito_revisado',id+' '+fm(n.efectivo));toast('Confirmado y cerrado')}render()}
   else if(A==='cmes'){const L=dMesDias().filter(d=>!d.cerrado&&!d.revisar&&dEstado(d)[0]!=='Falta depositar');if(!L.length)return;if(!sure(`Toque otra vez para cerrar ${L.length} días`))return;
     for(const d of L){const{id:_,...x}=d;await dPut({...x,cerrado:true,cerradoEn:Date.now()})}appLog('ventas_deposito_mes_cerrado',S.dmes+' · '+L.length+' días');toast(L.length+' días verificados y cerrados');render()}
+  else if(A==='libro'){toast('Preparando el PDF…');try{await shareFile(libroPdf(S.dmes),`Ventas ${dMesLbl(S.dmes)}.pdf`)}catch(e){console.error(e);toast('No se pudo crear el PDF')}}
   else if(A==='copy'){const L=dMesDias(),t=dTot(L);const txt=`Ventas y depósitos · ${dMesLbl(S.dmes)}\n`+L.map(d=>{const p=dSumG(d.gastos);return `${diaLbl(d.id)}: venta ${fm(d.efectivo)}${+d.transferencia?' + transf. '+fm(d.transferencia):''}${p?' − pagos '+fm(p):''} = depósito ${fm(dDep(d))}${d.cerrado?' ✓':''}`}).join('\n')+`\n\nEfectivo: ${fm(t.ef)}\nTransferencias: ${fm(t.tr)}\nVenta total: ${fm(t.ef+t.tr)}\nPagos: ${fm(t.pg)}\nDepósitos: ${fm(t.dep)}`;
     try{await navigator.clipboard.writeText(txt);toast('Resumen copiado')}catch(err){toast('No se pudo copiar')}}
   else if(A==='plan')dPlanSheet();
