@@ -221,7 +221,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:0;box-sh
 @media(min-width:900px){.nbt{align-items:flex-start;text-align:left}}
 /* barra de pestañas */
 .tabbar,.bnav{position:fixed;left:0;right:0;bottom:0;z-index:24;display:grid;background:var(--bar);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--ln);padding-bottom:env(safe-area-inset-bottom)}
-.tabbar{grid-template-columns:repeat(5,minmax(0,1fr))}.bnav{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tabbar{grid-template-columns:repeat(6,minmax(0,1fr))}.bnav{grid-template-columns:repeat(4,minmax(0,1fr))}
 .tabbar button,.bnav button{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;font-weight:500;color:var(--mut);padding-top:4px}
 .tabbar button.on,.bnav button.on{color:var(--acc)}.tabbar svg,.bnav svg{width:25px;height:25px}
 @media(min-width:900px){.tabbar{display:none}}
@@ -699,7 +699,7 @@ function renderAcct(a){const c=S.cfg;if(!SEC[S.tab])S.tab='inicio';const s=SEC[S
   const mi=$('#mesin');if(mi)mi.onchange=()=>{if(!mi.value)return;S.mes=mi.value;[S.rf,S.rt]=mesBounds(S.mes);S.preset='';subRange();render()};
   syncBadge();if(S.tab==='respaldo'){const bf=$('#bkfile');if(bf)bf.onchange=restoreFile}
   for(const e of document.querySelectorAll('[data-bind]')){const k=e.dataset.bind;e.oninput=()=>{S[k]=e.value;const p=e.selectionStart;render();const n=document.querySelector(`[data-bind="${k}"]`);if(n){n.focus();try{n.setSelectionRange(p,p)}catch(x){}}}}}
-function tabbar(){const T=[['inicio','Inicio'],['productos','Productos'],['facturas','Ventas'],['resumen','Informes'],['mas','Más']];const main=T.map(x=>x[0]);
+function tabbar(){const T=[['inicio','Inicio'],['productos','Productos'],['facturas','Ventas'],['depositos','Depósitos'],['resumen','Informes'],['mas','Más']];const main=T.map(x=>x[0]);
   return `<nav class="tabbar">${T.map(([k,t])=>`<button class="${S.tab===k||(k==='mas'&&!main.includes(S.tab))?'on':''}" data-act="tab" data-k="${k}">${nsvg(k)}${t}</button>`).join('')}</nav>`}
 const tbl=(head,rows,empty,cls='stack')=>`<div class="panel tp"><div class="scroll"><table class="${cls}"><thead><tr>${head.map(h=>h[0]==='>'?`<th class="n">${h.slice(1)}</th>`:`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${head.length}" class="mut">${empty}</td></tr>`}</tbody></table></div></div>`;
 const hbars=(e,fmt=fm)=>{const m=Math.max(1,...e.map(x=>x[1]));return e.map(([k,v])=>`<div class="hb"><span>${esc(k)}</span><div class="tr"><i style="width:${v/m*100}%"></i></div><b class="num">${fmt(v)}</b></div>`).join('')||'<p class="mut">Sin datos en el periodo.</p>'};
