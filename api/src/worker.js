@@ -12,8 +12,8 @@ async function ensureEmp(env) {
   empReady = true;
 }
 const pubUser = (u) => ({ id: u.id, nombre: u.nombre, rol: u.rol, empresa: u.empresa || 'tienda' });
-const COLS = ['config', 'productos', 'vendedores', 'ventas', 'anulaciones', 'cierres', 'movs', 'clientes'];
-const OWNER_ONLY = new Set(['movs']);                              // solo el dueño lee y escribe
+const COLS = ['config', 'productos', 'vendedores', 'ventas', 'anulaciones', 'cierres', 'movs', 'clientes', 'dias'];
+const OWNER_ONLY = new Set(['movs', 'dias']);                              // solo el dueño lee y escribe
 const OWNER_WRITE = new Set(['config', 'productos', 'anulaciones']); // el vendedor solo lee
 const OWN_SUFFIX = new Set(['ventas', 'cierres']);                 // el vendedor escribe solo los suyos (id termina en _<suId>)
 const ID_RE = /^[\w.~:@+-]{1,200}$/;
@@ -238,9 +238,17 @@ function summary(col, data) {
   if (col === 'movs') return `${data.tipo ?? ''} ${data.q ?? ''} ${data.pn ?? ''}`;
   if (col === 'anulaciones') return `${data.num ?? ''} · ${data.mot ?? ''}`;
   if (col === 'cierres') return `contado ${data.cont ?? ''} · dif ${data.dif ?? ''}`;
+  if (col === 'dias') return `efectivo ${data.efectivo ?? ''} · depósito ${data.deposito ?? ''}${data.cerrado ? ' · cerrado' : ''}`;
   return (data.n || data.nombre || '').toString().slice(0, 80);
 }
 
+// Ventas y depósitos: un día confirmado («cerrado») ya no se cambia ni se borra, ni siquiera el dueño.
+async function checkLocked(env, col, id) {
+  if (col !== 'dias') return;
+  const r = await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ? AND deleted = 0').bind(col, id).first();
+  let d = {}; try { d = JSON.parse(r ? r.data : '{}'); } catch {}
+  if (d && d.cerrado) throw new HttpError(409, 'Este día ya fue verificado y cerrado: no se puede cambiar.');
+}
 function canRead(u, col) { return u.rol === 'dueno' || !OWNER_ONLY.has(col); }
 async function checkWrite(env, u, col, fullId, data) {
   if (u.rol === 'dueno') return;
@@ -437,6 +445,7 @@ async function route(req, env) {
       const str = JSON.stringify(data);
       if (str.length > MAX_DOC) throw new HttpError(413, 'El documento es demasiado grande (máximo 512 KB).');
       await checkWrite(env, u, col, id, data);
+      await checkLocked(env, col, id);
       const now = Date.now();
       await env.DB.prepare('INSERT INTO docs (col, id, data, updated_at, updated_by, deleted) VALUES (?,?,?,?,?,0) ON CONFLICT(col, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, updated_by = excluded.updated_by, deleted = 0')
         .bind(col, id, str, now, u.id).run();
@@ -445,6 +454,7 @@ async function route(req, env) {
     }
     if (m === 'DELETE') {
       owner();
+      await checkLocked(env, col, id);
       const now = Date.now();
       await env.DB.prepare('UPDATE docs SET deleted = 1, updated_at = ?, updated_by = ? WHERE col = ? AND id = ?').bind(now, u.id, col, id).run();
       await log(env, req, u, 'borrar', col, id);

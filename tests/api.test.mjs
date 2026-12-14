@@ -56,6 +56,14 @@ r = await call('GET', '/api/docs/productos/p1', { token: T }); t('borrado ya no 
 r = await call('GET', '/api/docs/productos?since=' + (before - 1000), { token: T }); t('lectura incremental trae el borrado marcado', r.s === 200 && r.j.docs.some((d) => d.id === 'p1' && d.deleted));
 const row = env.DB._db.prepare("SELECT deleted FROM docs WHERE col='productos' AND id='p1'").get(); t('la fila sigue en D1 con deleted=1', row && row.deleted === 1);
 r = await call('GET', '/api/docs/productos?since=' + (Date.now() + 5000), { token: T }); t('since en el futuro → lista vacía', r.j.docs.length === 0);
+// ventas y depósitos
+r = await call('PUT', '/api/docs/dias/2026-12-01', { token: T, body: { data: { fecha: '2026-12-01', efectivo: 100, gastos: [] } } }); t('dueño guarda un día de ventas y depósitos', r.s === 200);
+r = await call('GET', '/api/docs/dias', { token: TV }); t('vendedor NO ve ventas y depósitos → 403', r.s === 403);
+r = await call('PUT', '/api/docs/dias/2026-12-02', { token: TV, body: { data: { fecha: '2026-12-02', efectivo: 1 } } }); t('vendedor NO escribe ventas y depósitos → 403', r.s === 403);
+r = await call('PUT', '/api/docs/dias/2026-12-01', { token: T, body: { data: { fecha: '2026-12-01', efectivo: 120, gastos: [], cerrado: true } } }); t('dueño verifica y cierra el día', r.s === 200);
+r = await call('PUT', '/api/docs/dias/2026-12-01', { token: T, body: { data: { fecha: '2026-12-01', efectivo: 999, gastos: [] } } }); t('día cerrado NO se cambia ni por el dueño → 409', r.s === 409);
+r = await call('DELETE', '/api/docs/dias/2026-12-01', { token: T }); t('día cerrado NO se borra → 409', r.s === 409);
+r = await call('GET', '/api/docs/dias/2026-12-01', { token: T }); t('el día cerrado conserva su monto', r.s === 200 && r.j.data.efectivo === 120);
 // archivos
 r = await call('POST', '/api/files', { token: TV, raw: new Uint8Array([1, 2, 3, 4]), headers: { 'X-File-Name': 'foto prueba.jpg', 'Content-Type': 'image/jpeg' } }); t('subir archivo → 201', r.s === 201 && /^\d{4}-\d{2}\/[0-9a-f]{16}-foto_prueba\.jpg$/.test(r.j.key)); const K = r.j.key;
 r = await call('GET', '/api/files/' + K + '?t=' + encodeURIComponent(TV)); t('bajar archivo con ?t=', r.s === 200 && r.h.get('content-type') === 'image/jpeg');

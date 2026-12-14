@@ -298,6 +298,13 @@ table{font-size:15px}th{border-bottom:.5px solid var(--ln);color:var(--mut);font
 .empb{font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px}
 .fbox{background:var(--pn);border-radius:12px;padding:2px 14px 14px}
 .note{color:var(--ink)}.note.bad{background:light-dark(#ffe5e2,#4a1d18);color:light-dark(#7a1c12,#ffd9d3)}
+/* ventas y depósitos */
+.dvrev{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;margin-bottom:6px}
+.dvrc{flex:0 0 min(300px,86%);scroll-snap-align:start;box-shadow:inset 0 0 0 2px var(--warn,#9a5b00)}.dvrc p{font-size:14px;margin:4px 0 0}.dvrc label{margin-top:8px}
+.dvgr{display:grid;grid-template-columns:8.5em minmax(0,1fr) 7em 40px;gap:6px;align-items:center;margin-top:8px}
+@media(max-width:560px){.dvgr{grid-template-columns:minmax(0,1fr) 7em 40px}.dvgr select{grid-column:1/-1}}
+.dvpl{grid-template-columns:minmax(0,1fr) 7em 40px!important}
+.dvcaja{margin-top:12px;font-size:15px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -328,12 +335,12 @@ const S={cfg:null,cfgOk:false,prods:[],vends:[],anul:{},vdocs:{},rdocs:{},cierre
 const qchain={p:Promise.resolve()};const queue=fn=>(qchain.p=qchain.p.then(fn,fn));
 /* ---------- API, sesión y sincronización ---------- */
 const API=(window.CAJA_API||'https://api-caja.corporaciongutierrez.com').replace(/\/$/,'');
-const ALLCOLS=['config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes'];
+const ALLCOLS=['config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes','dias'];
 const MAINCOL='ventas';
 const PSCALE=+window.CAJA_POLL_SCALE||1;
 let SES=ls.get('caja.ses');if(SES&&!(SES.exp>Date.now()))SES=null;
 const SY={cache:{},pend:ls.get('caja.pend')||[],loaded:{},lis:new Set(),flushing:false,online:navigator.onLine,timers:[],err:''};
-function readCols(){return SES&&SES.usuario.rol==='dueno'?ALLCOLS:ALLCOLS.filter(c=>c!=='movs')}
+function readCols(){return SES&&SES.usuario.rol==='dueno'?ALLCOLS:ALLCOLS.filter(c=>c!=='movs'&&c!=='dias')}
 function loadCache(){for(const c of ALLCOLS)SY.cache[c]=ls.get('caja.c.'+c)||{docs:{},since:0}}
 const saveT={};function saveCol(c){clearTimeout(saveT[c]);saveT[c]=setTimeout(()=>ls.set('caja.c.'+c,SY.cache[c]),150)}
 function savePend(){ls.set('caja.pend',SY.pend);syncBadge()}
@@ -406,7 +413,7 @@ window.__caja={get db(){return db},SY:()=>SY,S:()=>S,pdf:(s,c)=>{const o=S.cfg;S
 
 /* sesión */
 function endSession(msg){const was=!!SES;SES=null;ls.set('caja.ses',null);stopSync();for(const k in unsub){try{unsub[k]&&unsub[k]()}catch(e){}delete unsub[k]}
-  Object.assign(S,{role:null,me:null,cart:[],cfg:null,cfgOk:false,prods:[],vends:[],anul:{},vdocs:{},rdocs:{},cierres:[],movs:[],clis:[],tab:'inicio',vtab:'vender',users:null});S.stockFrom=null;
+  Object.assign(S,{role:null,me:null,cart:[],cfg:null,cfgOk:false,prods:[],vends:[],anul:{},vdocs:{},rdocs:{},cierres:[],movs:[],clis:[],tab:'inicio',vtab:'vender',users:null,dias:{}});S.stockFrom=null;DV=null;
   sheet('');render();if(msg&&was)toast(msg)}
 async function doLogin(pin){finishLogin(await api('POST','/api/login',{pin}),true)}
 function finishLogin(r,viaPin){
@@ -460,6 +467,7 @@ function boot(){EMP=SES.usuario.rol==='dueno'?(ls.get('caja.emp')||'tienda'):(SE
   unsub.ve=db.collection('vendedores').onSnapshot(s=>{S.vends=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
   unsub.cl=db.collection('clientes').onSnapshot(s=>{S.clis=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
   unsub.a=db.collection('anulaciones').onSnapshot(s=>{S.anul={};for(const d of s.docs)S.anul[d.id]=d.data();render()},()=>{});
+  if(S.role==='a'){S.dias={};unsub.dv=db.collection('dias').onSnapshot(s=>{S.dias={};for(const d of s.docs)S.dias[d.id]=d.data();render()},()=>{})}
   if(S.role==='a')setPreset(S.preset||'hoy');render();
   setTimeout(async()=>{if($('#ov').innerHTML)return;if(S.viaPin&&await offerFace())return;if(!standalone()&&!ls.get('caja.instSeen')&&!$('#ov').innerHTML)installSheet()},1200)}
 function start(){if(SES)boot();else render()}
@@ -631,13 +639,14 @@ function mineSheet(){const me=S.me,d=S.vdocs[today()+'_'+me.id];const items=(d?.
   <h2 style="margin-top:20px">Facturas</h2>${items.map(s=>`<div class="line" data-act="ropen" data-id="${esc(s.id)}" style="cursor:pointer"><div><b style="font-weight:600">${esc(s.num.slice(-8))}</b> <span class="mut">${hora(s.ts)}</span>${S.anul[s.id]?' <span class="tag red">Anulada</span>':''}<div class="mut" style="font-size:14px">${esc(s.cli)} · ${PAY[s.met]}</div></div><span></span><b class="num">${fm(s.total)}</b></div>`).join('')||'<p class="empty">Aún no hay ventas hoy.</p>'}`)}
 
 /* ---------- administración: secciones ---------- */
-const NI={cierremes:'M4 5h16v15H4z M4 9h16 M8 3v4 M16 3v4 M8 13h3 M8 16h6',empresas:'M3 21h18 M5 21V7l7-4 7 4v14 M9 21v-5h6v5 M9 10h.01 M15 10h.01 M9 13h.01 M15 13h.01',mas:'M5 12h.01 M12 12h.01 M19 12h.01',logout:'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3 M10 17l-5-5 5-5 M5 12h11',install:'M12 3v12 M7 10l5 5 5-5 M5 21h14',faceid:'M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M9 9v1.5 M15 9v1.5 M12 9v4h-1 M9 15.5c1.8 1.4 4.2 1.4 6 0',usuarios:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',bitacora:'M12 7v5l3 2 M3.5 12a8.5 8.5 0 1 0 2.5-6 M3 4v4h4',respaldo:'M12 3v12 M7 10l5 5 5-5 M4 17v3h16v-3',inicio:'M3 11l9-7 9 7 M5 10v10h14V10',facturas:'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',cierres:'M3 7h18v12H3z M3 11h18 M7 15h3',productos:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',categorias:'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',existencias:'M3 20h18 M6 20V10 M11 20V5 M16 20v-8',movimientos:'M7 4v16 M3 8l4-4 4 4 M17 20V4 M13 16l4 4 4-4',resumen:'M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6',rprod:'M4 6h16 M4 12h10 M4 18h6',rcat:'M12 3a9 9 0 1 0 9 9h-9z M14 3.3A9 9 0 0 1 20.7 10H14z',rvend:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',libro:'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11',vendedores:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',clientes:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M16 4a3.5 3.5 0 0 1 0 7 M18 13.5a7 7 0 0 1 4 6.5',ajustes:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1',ayuda:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17h.01'};
+const NI={depositos:'M3 10l9-6 9 6 M5 10v8 M10 10v8 M14 10v8 M19 10v8 M3 20h18',cierremes:'M4 5h16v15H4z M4 9h16 M8 3v4 M16 3v4 M8 13h3 M8 16h6',empresas:'M3 21h18 M5 21V7l7-4 7 4v14 M9 21v-5h6v5 M9 10h.01 M15 10h.01 M9 13h.01 M15 13h.01',mas:'M5 12h.01 M12 12h.01 M19 12h.01',logout:'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3 M10 17l-5-5 5-5 M5 12h11',install:'M12 3v12 M7 10l5 5 5-5 M5 21h14',faceid:'M4 8V6a2 2 0 0 1 2-2h2 M16 4h2a2 2 0 0 1 2 2v2 M20 16v2a2 2 0 0 1-2 2h-2 M8 20H6a2 2 0 0 1-2-2v-2 M9 9v1.5 M15 9v1.5 M12 9v4h-1 M9 15.5c1.8 1.4 4.2 1.4 6 0',usuarios:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',bitacora:'M12 7v5l3 2 M3.5 12a8.5 8.5 0 1 0 2.5-6 M3 4v4h4',respaldo:'M12 3v12 M7 10l5 5 5-5 M4 17v3h16v-3',inicio:'M3 11l9-7 9 7 M5 10v10h14V10',facturas:'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',cierres:'M3 7h18v12H3z M3 11h18 M7 15h3',productos:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',categorias:'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',existencias:'M3 20h18 M6 20V10 M11 20V5 M16 20v-8',movimientos:'M7 4v16 M3 8l4-4 4 4 M17 20V4 M13 16l4 4 4-4',resumen:'M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6',rprod:'M4 6h16 M4 12h10 M4 18h6',rcat:'M12 3a9 9 0 1 0 9 9h-9z M14 3.3A9 9 0 0 1 20.7 10H14z',rvend:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',libro:'M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h11',vendedores:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21a8 8 0 0 1 16 0',clientes:'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2 20a7 7 0 0 1 14 0 M16 4a3.5 3.5 0 0 1 0 7 M18 13.5a7 7 0 0 1 4 6.5',ajustes:'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1',ayuda:'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14 M12 17h.01'};
 const nsvg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${NI[k]}"/></svg>`;
-const SCOL={cierremes:'#1d6f42',empresas:'#5e8f29',inicio:'#ff9500',mas:'#8e8e93',facturas:'#34c759',cierres:'#30b0c7',productos:'#ff9500',categorias:'#af52de',existencias:'#5856d6',movimientos:'#007aff',resumen:'#34c759',rprod:'#ff2d55',rcat:'#af52de',rvend:'#5ac8fa',libro:'#8e8e93',clientes:'#007aff',usuarios:'#ff9500',faceid:'#34c759',bitacora:'#8e8e93',respaldo:'#007aff',ajustes:'#8e8e93',ayuda:'#5856d6'};
+const SCOL={depositos:'#1d6f42',cierremes:'#1d6f42',empresas:'#5e8f29',inicio:'#ff9500',mas:'#8e8e93',facturas:'#34c759',cierres:'#30b0c7',productos:'#ff9500',categorias:'#af52de',existencias:'#5856d6',movimientos:'#007aff',resumen:'#34c759',rprod:'#ff2d55',rcat:'#af52de',rvend:'#5ac8fa',libro:'#8e8e93',clientes:'#007aff',usuarios:'#ff9500',faceid:'#34c759',bitacora:'#8e8e93',respaldo:'#007aff',ajustes:'#8e8e93',ayuda:'#5856d6'};
 const gi=(k,col)=>`<span class="gi" style="background:${col||SCOL[k]||'#8e8e93'}">${nsvg(k)}</span>`;
 const SEC={
  inicio:{g:'',t:'Inicio',d:'Lo más importante de hoy y los pasos para dejar todo listo.'},
  facturas:{g:'Ventas',t:'Facturas emitidas',d:'Busca, revisa, reenvía o anula cualquier factura.',range:1},
+ depositos:{g:'Ventas',t:'Ventas y depósitos',d:'Lo que entra cada día, lo que se paga de ahí (planilla, compras) y cuánto se deposita, con su comprobante.'},
  cierres:{g:'Ventas',t:'Cierres de caja',d:'Lo que cada vendedor contó al final del turno contra lo que debía tener.',range:1},
  productos:{g:'Catálogo',t:'Productos y precios',d:'Crea productos con foto o ícono, código de barras, precio, costo e impuesto.'},
  categorias:{g:'Catálogo',t:'Categorías',d:'Agrupa los productos para que la caja sea más fácil de recorrer.',range:1},
@@ -717,6 +726,7 @@ inicio(){if(S.simple===false)return V.inicioFull();const c=S.cfg;const ts=Object
   ${T('pickgo','stock',ic('movimientos'),'Llegó mercadería','Sumar al inventario')}
   ${T('pickgo','foto','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v12H4z M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"/></svg>','Cambiar foto','Cámara, galería o internet')}
   ${T('pickgo','quitar','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6"/></svg>','Quitar un producto','Ocultar o borrar')}
+  ${T('hgo','depositos',ic('depositos'),'Ventas y depósitos','Pagos del día y depósito')}
   ${T('hgo','facturas',ic('facturas'),'Ventas de hoy','Ver y reenviar facturas')}
   ${T('hgo','resumen',ic('resumen'),'¿Cuánto gané?','Ventas y ganancia')}
   ${T('hgo','existencias',ic('existencias'),'¿Cuánto hay?','Existencias')}
@@ -1441,6 +1451,150 @@ document.addEventListener('keydown',e=>{const t=e.target;if(t&&t.matches&&t.matc
   const n=Date.now();if(n-kt>80)kb='';kt=n;
   if(e.key==='Enter'){if(kb.length>=4){e.preventDefault();scanned(kb,S.role==='a'?(S.tab==='existencias'||S.tab==='movimientos'?'inv':'admin'):'pos')}kb='';return}
   if(e.key.length===1)kb+=e.key});
+/* ---------- ventas y depósitos (control diario: venta, pagos tomados de la venta, depósito con comprobante) ---------- */
+const DTIPOS=['Planilla','Compras','Gas y servicios','Anticipo','Otro'];
+const DPLAN=[{n:'Cocinera',m:2500},{n:'Sulmi',m:3500},{n:'Ayudante',m:400},{n:'Empleada (día)',m:400}];
+const MESN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const dPlan=()=>Array.isArray(S.cfg?.planilla)&&S.cfg.planilla.length?S.cfg.planilla:DPLAN;
+const dSumG=g=>r2((g||[]).reduce((a,x)=>a+(+x.monto||0),0));
+const dDep=d=>r2((+d.efectivo||0)-dSumG(d.gastos));
+const dNum=v=>{const x=parseFloat(String(v??'').replace(/,/g,'').replace(/[^0-9.\-]/g,''));return isFinite(x)?r2(x):0};
+const dMesLbl=m=>{const[y,mm]=m.split('-');return MESN[+mm-1][0].toUpperCase()+MESN[+mm-1].slice(1)+' '+y};
+function dEstado(d){if(d.cerrado)return['🔒 Verificado','ok'];if(d.revisar)return['Por revisar','red'];
+  if(d.comp&&(d.comp.key||d.comp.ref))return['Depositado','ok'];if(d.depositado&&d.origen==='libreta')return['Libreta',''];return['Falta depositar','red']}
+/* lo que dice la caja ese día: facturas válidas y cierres */
+function dCaja(f){let ef=0,ot=0,n=0;for(const[,x]of empDocs('ventas')){const v=x.d;if(!v||v.fecha!==f)continue;for(const s of v.items||[]){if(S.anul[s.id])continue;n++;if(s.met==='efectivo')ef+=+s.total||0;else ot+=+s.total||0}}
+  let cont=null;for(const[,x]of empDocs('cierres')){const c=x.d;if(c&&c.fecha===f)cont=(cont||0)+(+c.cont||0)}
+  return{ef:r2(ef),ot:r2(ot),n,cont:cont==null?null:r2(cont)}}
+function dMesDias(){const m=S.dmes;return Object.entries(S.dias||{}).filter(([id])=>id.startsWith(m)).map(([id,d])=>({id,...d})).sort((a,b)=>a.id<b.id?-1:1)}
+function dTot(list){const t={ef:0,tr:0,pg:0,dep:0,falta:0,sinc:0,tipos:{}};for(const d of list){const p=dSumG(d.gastos),dp=dDep(d);t.ef+=+d.efectivo||0;t.tr+=+d.transferencia||0;t.pg+=p;t.dep+=dp;
+  const st=dEstado(d)[0];if(st==='Falta depositar'){t.falta+=dp;t.sinc++}for(const g of d.gastos||[])t.tipos[g.tipo]=(t.tipos[g.tipo]||0)+(+g.monto||0)}for(const k of['ef','tr','pg','dep','falta'])t[k]=r2(t[k]);return t}
+
+V.depositos=function(){if(!S.dmes)S.dmes=today().slice(0,7);const all=Object.values(S.dias||{});
+  if(!SY.loaded.dias)return '<p class="mut">Cargando…</p>';
+  const imp=!all.length&&EMP==='tienda'?`<div class="panel" style="margin-bottom:14px"><h2>Pasar la libreta</h2><p class="mut" style="margin-top:0">Septiembre a diciembre de 2026 (90 días) ya están revisados y cuadrados con los totales de la libreta. Los 11 días con tachones quedan en «Por revisar».</p><button class="btn acc full" data-act="dv-imp">Pasar los 90 días</button></div>`:'';
+  const rev=Object.entries(S.dias||{}).filter(([,d])=>d.revisar&&!d.cerrado).sort((a,b)=>a[0]<b[0]?-1:1);
+  const revH=rev.length?`<h2 class="gh2" style="margin-top:4px">Por revisar (${rev.length})</h2><p class="mut" style="margin:-4px 2px 10px;font-size:15px">Montos con tachones o poco claros. Corrige si hace falta y confirma: el día queda cerrado y nadie lo puede cambiar.</p>
+   <form data-form="drev" onsubmit="return false"><div class="dvrev">${rev.map(([id,d])=>`<div class="panel dvrc" data-id="${esc(id)}"><b>${+id.slice(8)} de ${MESN[+id.slice(5,7)-1]}</b><p class="mut">${esc(d.revisar)}</p>
+   <label for="rv-${esc(id)}">Venta en efectivo</label><input id="rv-${esc(id)}" data-k="ef" inputmode="decimal" value="${esc(d.efectivo)}">
+   ${+d.transferencia?`<label>Transferencia</label><input data-k="tr" inputmode="decimal" value="${esc(d.transferencia)}">`:''}
+   <div class="row" style="margin-top:8px"><span class="mut sp">Pagos ${fm(dSumG(d.gastos))}</span><b class="num" data-dep>Depósito ${fm(dDep(d))}</b></div>
+   <button type="button" class="btn full" style="margin-top:10px" data-act="dv-rok" data-id="${esc(id)}">Confirmar y cerrar</button></div>`).join('')}</div></form>`:'';
+  const list=dMesDias(),t=dTot(list);
+  const rows=list.map(d=>{const p=dSumG(d.gastos),[st,cl]=dEstado(d),det=[...(d.gastos||[]).map(x=>x.desc||x.tipo),d.nota].filter(Boolean).join(' · ');
+    return `<tr class="click" data-act="dv-edit" data-id="${esc(d.id)}"><td><b>${+d.id.slice(8)}</b>${det?`<br><small class="mut">${esc(det)}</small>`:''}</td><td class="n">${fm(d.efectivo)}</td><td class="n">${+d.transferencia?fm(d.transferencia):'—'}</td><td class="n" style="color:var(--acc)">${p?'− '+fm(p):'—'}</td><td class="n"><b>${fm(dDep(d))}</b></td><td><span class="tag ${cl}">${st}</span></td></tr>`});
+  if(list.length)rows.push(`<tr class="trow"><td>Total</td><td class="n">${fm(t.ef)}</td><td class="n">${fm(t.tr)}</td><td class="n">${fm(t.pg)}</td><td class="n">${fm(t.dep)}</td><td></td></tr>`);
+  const tipos=Object.entries(t.tipos).sort((a,b)=>b[1]-a[1]);const cerrables=list.filter(d=>!d.cerrado&&!d.revisar&&dEstado(d)[0]!=='Falta depositar').length;
+  return `${imp}${revH}
+  <div class="row" style="margin:6px 0 12px"><button class="btn gh sm" data-act="dv-mes" data-k="-1" aria-label="Mes anterior">‹</button><b style="font-size:20px;min-width:9em;text-align:center">${dMesLbl(S.dmes)}</b><button class="btn gh sm" data-act="dv-mes" data-k="1" aria-label="Mes siguiente">›</button><span class="sp"></span><button class="btn acc" data-act="dv-new">Registrar día</button></div>
+  <div class="kpis" style="--k:4"><div class="kpi lead"><span>Venta total</span><b class="num">${fm(t.ef+t.tr)}</b><small>${list.length} día${list.length===1?'':'s'}</small></div>
+  <div class="kpi"><span>Efectivo</span><b class="num">${fm(t.ef)}</b><small>Transferencias ${fm(t.tr)}</small></div>
+  <div class="kpi"><span>Pagos tomados de la venta</span><b class="num" style="color:var(--acc)">${fm(t.pg)}</b></div>
+  <div class="kpi"><span>Depósitos</span><b class="num">${fm(t.dep)}</b><small>${t.sinc?`${t.sinc} día${t.sinc===1?'':'s'} sin comprobante (${fm(t.falta)})`:'Todo depositado'}</small></div></div>
+  <h2 class="gh2">Días del mes</h2>${tbl(['Día','>Efectivo','>Transf.','>Pagos','>Depósito','Estado'],rows,'No hay días registrados este mes. Toque «Registrar día».')}
+  <div class="cols"><div class="panel"><h2>¿En qué se fue el dinero?</h2>${hbars(tipos)}${t.ef?`<p class="mut" style="font-size:14px">${Math.round(t.pg/t.ef*100)}% del efectivo se usó para pagos.</p>`:''}</div>
+  <div class="panel"><h2>Mes</h2><button class="btn gh full" data-act="dv-copy">Copiar resumen</button><div style="height:10px"></div>
+  <button class="btn full" data-act="dv-cmes" ${cerrables?'':'disabled'}>Verificar y cerrar el mes (${cerrables} día${cerrables===1?'':'s'})</button><p class="mut" style="font-size:13px;margin-bottom:0">Cierra los días depositados que no estén por revisar. Los días sin comprobante o por revisar quedan abiertos.</p>
+  <div style="height:10px"></div><button class="btn gh full" data-act="dv-plan">Empleados y pagos habituales</button></div></div>`};
+
+/* hoja de un día */
+let DV=null;
+function dSheet(f){f=f||today();const d=S.dias[f];
+  DV={f,nuevo:!d,ef:d?d.efectivo:'',tr:d?d.transferencia||'':'',g:(d?.gastos||[]).map(x=>({...x})),pag:!!(d?.gastos||[]).length,comp:d?.comp?{...d.comp}:{},nota:d?.nota||'',caja:d?.caja||null,origen:d?.origen||'manual'};
+  if(d&&d.cerrado)return dSheetRO(f,d);dDraw()}
+function dSheetRO(f,d){const p=dSumG(d.gastos);
+  sheet(`<div class="shh"><h2>${+f.slice(8)} de ${MESN[+f.slice(5,7)-1]}</h2>${closeBtn}</div><p class="note">🔒 Verificado y cerrado${d.cerradoEn?' el '+new Date(d.cerradoEn).toLocaleDateString('es-HN'):''}. Ya no se puede cambiar.</p>
+  <div class="tot num"><div><span>Venta en efectivo</span><b>${fm(d.efectivo)}</b></div>${(d.gastos||[]).map(x=>`<div style="color:var(--acc)"><span>− ${esc(x.desc||x.tipo)}</span><span>${fm(x.monto)}</span></div>`).join('')}<div class="big"><span>Depósito</span><span>${fm(dDep(d))}</span></div>${+d.transferencia?`<div class="mut"><span>Transferencias</span><span>${fm(d.transferencia)}</span></div>`:''}</div>
+  ${d.comp&&(d.comp.ref||d.comp.monto)?`<p>Boleta: <b>${esc(d.comp.ref||'—')}</b>${d.comp.monto?' · '+fm(d.comp.monto):''}</p>`:''}${d.comp&&d.comp.key?`<img id="dvimg" alt="Comprobante de depósito" style="width:100%;border-radius:12px;margin-top:8px">`:''}
+  ${d.textoRevision?`<p class="mut" style="font-size:14px">Revisión: ${esc(d.textoRevision)}</p>`:''}${d.nota?`<p class="mut" style="font-size:14px">Nota: ${esc(d.nota)}</p>`:''}`);
+  if(d.comp&&d.comp.key)dImg(d.comp.key)}
+async function dImg(key){try{const r=await fetch(API+'/api/files/'+key.split('/').map(encodeURIComponent).join('/'),{headers:{Authorization:'Bearer '+SES.token}});if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob());const im=$('#dvimg');if(im)im.src=u}catch(e){const im=$('#dvimg');if(im)im.replaceWith(Object.assign(document.createElement('p'),{className:'mut',textContent:'No se pudo cargar la foto (revise la conexión).'}))}}
+function dDraw(){const f=DV.f,cj=dCaja(f),plan=dPlan();
+  sheet(`<div class="shh"><h2>${DV.nuevo?'Registrar día':'Día '+(+f.slice(8))+' de '+MESN[+f.slice(5,7)-1]}</h2>${closeBtn}</div>
+  <div class="g2"><div><label for="dvf">Fecha</label><input type="date" id="dvf" value="${esc(f)}" ${DV.nuevo?'':'disabled'}></div><div><label for="dvn">Nota</label><input id="dvn" value="${esc(DV.nota)}" placeholder="Opcional"></div></div>
+  <div class="g2"><div><label for="dve">Venta en efectivo</label><input id="dve" data-dv inputmode="decimal" value="${esc(DV.ef)}" placeholder="0.00"></div><div><label for="dvt">Transferencias</label><input id="dvt" data-dv inputmode="decimal" value="${esc(DV.tr)}" placeholder="0.00"></div></div>
+  <div class="panel dvcaja">${cj.n||cj.cont!=null?`<b>La caja registró ese día</b><div class="row num" style="gap:14px;margin:4px 0 8px;font-size:15px"><span>Efectivo ${fm(cj.ef)}</span><span>Otras formas ${fm(cj.ot)}</span>${cj.cont!=null?`<span>Contado en cierre ${fm(cj.cont)}</span>`:''}</div><div id="dvver"></div><button type="button" class="btn gh sm" data-act="dv-caja">Usar los montos de la caja</button>`
+    :`<span class="mut" style="font-size:14px">La caja no tiene facturas ese día. Cuando se empiece a facturar, aquí aparecerá lo vendido para comprobarlo o usarlo.</span>`}</div>
+  <label class="sw"><span>Hoy pagué planilla o compras con el dinero de la venta</span><input type="checkbox" id="dvp" ${DV.pag?'checked':''}></label>
+  <div id="dvpb" ${DV.pag?'':'hidden'}><div class="quick">${plan.map((e,i)=>`<button type="button" data-act="dv-ge" data-k="${i}">+ ${esc(e.n)} ${esc(fm(e.m).replace(/[.,]00$/,''))}</button>`).join('')}<button type="button" data-act="dv-gall">+ Planilla completa</button>${['Compras','Gas y servicios','Anticipo','Otro'].map(t=>`<button type="button" data-act="dv-gt" data-k="${t}">+ ${t==='Gas y servicios'?'Gas':t}</button>`).join('')}</div>
+  <div id="dvg">${dRows()}</div></div>
+  <div class="tot num" id="dvc"></div>
+  <h3>Comprobante de depósito</h3>
+  <div class="g2"><div><label for="dvr">No. de boleta o referencia</label><input id="dvr" value="${esc(DV.comp.ref||'')}"></div><div><label for="dvm">Monto de la boleta</label><input id="dvm" data-dv inputmode="decimal" value="${esc(DV.comp.monto||'')}" placeholder="0.00"></div></div>
+  <label class="btn gh full wfile" style="display:flex;align-items:center;justify-content:center;margin-top:10px">${DV.comp.key?'Cambiar foto de la boleta':'Tomar foto de la boleta'}<input type="file" id="dvph" accept="image/*" hidden></label>
+  <div id="dvphs" class="mut" style="font-size:14px;margin-top:6px">${DV.comp.key?'Foto guardada ✓':''}</div>${DV.comp.key?'<img id="dvimg" alt="Comprobante" style="width:100%;border-radius:12px;margin-top:6px">':''}
+  <div id="dverr" class="lerr"></div>
+  <button type="button" class="btn acc full wbig" data-act="dv-save">Guardar</button>
+  <button type="button" class="btn full" style="margin-top:10px" data-act="dv-lock">Verificar y cerrar este día</button>
+  ${DV.nuevo?'':'<button type="button" class="btn gh full" style="margin-top:10px" data-act="dv-del">Borrar día</button>'}`);
+  if(DV.comp.key)dImg(DV.comp.key);dCalc()}
+function dRows(){return DV.g.map((g,i)=>`<div class="dvgr" data-i="${i}"><select data-gk="tipo" aria-label="Tipo">${DTIPOS.map(t=>`<option${t===g.tipo?' selected':''}>${t}</option>`).join('')}</select><input data-gk="desc" value="${esc(g.desc||'')}" placeholder="Detalle"><input data-gk="monto" inputmode="decimal" value="${esc(g.monto??'')}" placeholder="Monto"><button type="button" class="x" data-act="dv-gdel" data-k="${i}" aria-label="Quitar">×</button></div>`).join('')||'<p class="mut" style="font-size:14px">Toque un botón de arriba para agregar el pago.</p>'}
+function dRead(){const v=id=>($('#'+id)?.value??'');DV.ef=v('dve');DV.tr=v('dvt');DV.nota=v('dvn').trim();DV.comp.ref=v('dvr').trim();DV.comp.monto=v('dvm');DV.pag=!!$('#dvp')?.checked;const nf=v('dvf');if(DV.nuevo&&nf)DV.f=nf}
+function dCalc(){const c=$('#dvc');if(!c)return;dRead();const ef=dNum(DV.ef),tr=dNum(DV.tr),g=DV.pag?DV.g.filter(x=>dNum(x.monto)):[],dep=r2(ef-dSumG(g.map(x=>({monto:dNum(x.monto)}))));
+  c.innerHTML=`<div><span>Venta en efectivo</span><b>${fm(ef)}</b></div>${g.map(x=>`<div style="color:var(--acc)"><span>− ${esc(x.desc||x.tipo)}</span><span>${fm(dNum(x.monto))}</span></div>`).join('')}<div class="big"><span>A depositar</span><span>${fm(dep)}</span></div>${tr?`<div class="mut"><span>Transferencias (ya en el banco)</span><span>${fm(tr)}</span></div><div><b>Venta total del día</b><b>${fm(ef+tr)}</b></div>`:''}${dNum(DV.comp.monto)&&Math.abs(dNum(DV.comp.monto)-dep)>=0.01?`<div style="color:var(--acc)"><b>La boleta dice ${fm(dNum(DV.comp.monto))}</b><b>Diferencia ${fm(dNum(DV.comp.monto)-dep)}</b></div>`:dNum(DV.comp.monto)?`<div style="color:var(--ok)"><b>La boleta cuadra con el depósito ✓</b><span></span></div>`:''}`;
+  const vv=$('#dvver');if(vv){const cj=dCaja(DV.f);const de=r2(ef-cj.ef),dt=r2(tr-cj.ot);vv.innerHTML=cj.n?(Math.abs(de)<.01&&Math.abs(dt)<.01?'<p style="color:var(--ok);margin:0 0 8px;font-weight:600">Cuadra con la caja ✓</p>':`<p style="color:var(--acc);margin:0 0 8px;font-weight:600">No cuadra con la caja: efectivo ${de>0?'+':''}${fm(de)}${Math.abs(dt)>=.01?` · otras formas ${dt>0?'+':''}${fm(dt)}`:''}</p>`):''}}
+function dBuild(lock){dRead();const f=DV.f;if(!/^\d{4}-\d{2}-\d{2}$/.test(f))return['Elija la fecha.'];
+  const g=DV.pag?DV.g.filter(x=>dNum(x.monto)).map(x=>({tipo:x.tipo,desc:String(x.desc||'').trim(),monto:dNum(x.monto)})):[];
+  const d={fecha:f,efectivo:dNum(DV.ef),transferencia:dNum(DV.tr),gastos:g,origen:DV.origen,actualizado:Date.now()};d.deposito=dDep(d);
+  const old=S.dias[f];if(old&&old.revisar)d.revisar=old.revisar;if(DV.nota)d.nota=DV.nota;
+  const cj=dCaja(f);if(cj.n||cj.cont!=null)d.caja={ef:cj.ef,ot:cj.ot,cont:cj.cont,n:cj.n};
+  const comp={};if(DV.comp.key)comp.key=DV.comp.key;if(DV.comp.ref)comp.ref=DV.comp.ref;if(dNum(DV.comp.monto))comp.monto=dNum(DV.comp.monto);if(Object.keys(comp).length){d.comp=comp;d.depositado=true}else d.depositado=!!(old&&old.origen==='libreta'&&old.depositado);
+  if(lock){if(d.revisar)return['Este día está en «Por revisar»: confírmelo desde esa barra.'];
+    if(!comp.key&&!comp.ref&&d.origen!=='libreta')return['Para verificar, ponga el número de boleta o la foto del comprobante.'];
+    if(comp.monto&&Math.abs(comp.monto-d.deposito)>=0.01)return[`La boleta (${fm(comp.monto)}) no cuadra con el depósito (${fm(d.deposito)}). Corrija antes de cerrar.`];
+    d.cerrado=true;d.cerradoEn=Date.now()}
+  return[null,d]}
+async function dPut(d){if(S.dias[d.fecha]?.cerrado){toast('Ese día ya está cerrado');return false}return w(()=>db.doc('dias/'+d.fecha).set(d))}
+/* subir la foto del comprobante */
+document.addEventListener('change',async e=>{
+  if(e.target.id==='dvp'){$('#dvpb').hidden=!e.target.checked;dCalc();return}
+  if(e.target.id==='dvf'&&DV&&DV.nuevo){const f=e.target.value;if(f&&S.dias[f]){dSheet(f);return}dRead();dDraw();return}
+  if(e.target.id!=='dvph'||!e.target.files[0])return;const st=$('#dvphs');st.textContent='Subiendo foto…';
+  try{const cv=await toCanvas(e.target.files[0],1600);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.82));
+    const r=await fetch(API+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+SES.token,'Content-Type':'image/jpeg','X-File-Name':encodeURIComponent('boleta-'+DV.f+'.jpg')},body:blob});
+    if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'No se pudo subir');const{key}=await r.json();dRead();DV.comp.key=key;dDraw();toast('Foto del comprobante guardada')}
+  catch(err){st.textContent=navigator.onLine?('No se pudo subir la foto: '+err.message):'Sin conexión: la foto necesita internet.'}});
+document.addEventListener('input',e=>{if(!DV)return;const r=e.target.closest('.dvgr');if(r){DV.g[+r.dataset.i][e.target.dataset.gk]=e.target.value;dCalc();return}
+  if(e.target.matches('[data-dv]'))dCalc()});
+document.addEventListener('change',e=>{const r=e.target.closest&&e.target.closest('.dvgr');if(r&&DV){DV.g[+r.dataset.i][e.target.dataset.gk]=e.target.value;dCalc()}});
+document.addEventListener('input',e=>{const rc=e.target.closest&&e.target.closest('.dvrc');if(!rc)return;const d=S.dias[rc.dataset.id];if(!d)return;const ef=dNum(rc.querySelector('[data-k=ef]').value);rc.querySelector('[data-dep]').textContent='Depósito '+fm(r2(ef-dSumG(d.gastos)));const b=rc.querySelector('button');delete b.dataset.sure;b.textContent='Confirmar y cerrar'});
+
+function dPlanSheet(){const p=dPlan().map(x=>({...x}));S.dvPlan=p;const draw=()=>sheet(`<div class="shh"><h2>Empleados y pagos habituales</h2>${closeBtn}</div><p class="mut" style="margin-top:0">Salen como botones rápidos al marcar un pago. El monto se puede cambiar ese día.</p>
+  ${S.dvPlan.map((e,i)=>`<div class="dvgr dvpl" data-i="${i}"><input data-pk="n" value="${esc(e.n)}" aria-label="Nombre"><input data-pk="m" inputmode="decimal" value="${esc(e.m)}" aria-label="Monto"><button type="button" class="x" data-act="dv-pdel" data-k="${i}" aria-label="Quitar">×</button></div>`).join('')}
+  <button type="button" class="btn gh full" data-act="dv-padd">+ Agregar empleado</button><div style="height:10px"></div><button type="button" class="btn acc full wbig" data-act="dv-psave">Guardar</button>`);S.dvPlanDraw=draw;draw()}
+document.addEventListener('input',e=>{const r=e.target.closest&&e.target.closest('.dvpl');if(r&&S.dvPlan)S.dvPlan[+r.dataset.i][e.target.dataset.pk]=e.target.value});
+
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-act^="dv-"]');if(!b)return;const A=b.dataset.act.slice(3),id=b.dataset.id,k=b.dataset.k;
+  const sure=txt=>{if(b.dataset.sure)return true;b.dataset.sure='1';b.dataset.txt=b.textContent;b.textContent=txt;setTimeout(()=>{if(b.isConnected&&b.dataset.sure){delete b.dataset.sure;b.textContent=b.dataset.txt}},5000);return false};
+  if(A==='mes'){let[y,m]=S.dmes.split('-').map(Number);m+= +k;if(m<1){m=12;y--}if(m>12){m=1;y++}S.dmes=y+'-'+String(m).padStart(2,'0');render()}
+  else if(A==='new')dSheet(today());
+  else if(A==='edit')dSheet(id);
+  else if(A==='caja'){dRead();const cj=dCaja(DV.f);DV.ef=cj.ef;DV.tr=cj.ot;DV.origen='caja';dDraw()}
+  else if(A==='ge'){dRead();const x=dPlan()[+k];DV.g.push({tipo:'Planilla',desc:'Pago '+x.n,monto:x.m});dDraw()}
+  else if(A==='gall'){dRead();for(const x of dPlan())DV.g.push({tipo:'Planilla',desc:'Pago '+x.n,monto:x.m});dDraw()}
+  else if(A==='gt'){dRead();DV.g.push({tipo:k,desc:'',monto:''});dDraw();const ins=document.querySelectorAll('#dvg [data-gk=desc]');ins[ins.length-1]?.focus()}
+  else if(A==='gdel'){dRead();DV.g.splice(+k,1);dDraw()}
+  else if(A==='save'){const[err,d]=dBuild(false);if(err){$('#dverr').textContent=err;return}if(await dPut(d)){appLog('ventas_deposito',d.fecha+' depósito '+fm(d.deposito));sheet('');DV=null;S.dmes=d.fecha.slice(0,7);toast('Día guardado: depositar '+fm(d.deposito));render()}}
+  else if(A==='lock'){const[err,d]=dBuild(true);if(err){$('#dverr').textContent=err;return}if(!sure('Toque otra vez: ya no se podrá cambiar'))return;if(await dPut(d)){appLog('ventas_deposito_cerrado',d.fecha);sheet('');DV=null;toast('Día verificado y cerrado');render()}}
+  else if(A==='del'){if(S.dias[DV.f]?.cerrado)return;if(!sure('¿Seguro? Toque otra vez'))return;if(await w(()=>db.doc('dias/'+DV.f).delete())){sheet('');DV=null;toast('Día borrado')}}
+  else if(A==='rok'){const c=b.closest('.dvrc'),d=S.dias[id];if(!d||d.cerrado)return;if(!sure('Toque otra vez: ya no se podrá cambiar'))return;
+    const n={...d,efectivo:dNum(c.querySelector('[data-k=ef]').value),cerrado:true,cerradoEn:Date.now(),textoRevision:d.revisar,actualizado:Date.now()};const tr=c.querySelector('[data-k=tr]');if(tr)n.transferencia=dNum(tr.value);delete n.revisar;n.deposito=dDep(n);
+    document.activeElement?.blur?.();if(await dPut(n)){appLog('ventas_deposito_revisado',id+' '+fm(n.efectivo));toast('Confirmado y cerrado')}render()}
+  else if(A==='cmes'){const L=dMesDias().filter(d=>!d.cerrado&&!d.revisar&&dEstado(d)[0]!=='Falta depositar');if(!L.length)return;if(!sure(`Toque otra vez para cerrar ${L.length} días`))return;
+    for(const d of L){const{id:_,...x}=d;await dPut({...x,cerrado:true,cerradoEn:Date.now()})}appLog('ventas_deposito_mes_cerrado',S.dmes+' · '+L.length+' días');toast(L.length+' días verificados y cerrados');render()}
+  else if(A==='copy'){const L=dMesDias(),t=dTot(L);const txt=`Ventas y depósitos · ${dMesLbl(S.dmes)}\n`+L.map(d=>{const p=dSumG(d.gastos);return `${+d.id.slice(8)}: venta ${fm(d.efectivo)}${+d.transferencia?' + transf. '+fm(d.transferencia):''}${p?' − pagos '+fm(p):''} = depósito ${fm(dDep(d))}${d.cerrado?' ✓':''}`}).join('\n')+`\n\nEfectivo: ${fm(t.ef)}\nTransferencias: ${fm(t.tr)}\nVenta total: ${fm(t.ef+t.tr)}\nPagos: ${fm(t.pg)}\nDepósitos: ${fm(t.dep)}`;
+    try{await navigator.clipboard.writeText(txt);toast('Resumen copiado')}catch(err){toast('No se pudo copiar')}}
+  else if(A==='plan')dPlanSheet();
+  else if(A==='padd'){S.dvPlan.push({n:'',m:0});S.dvPlanDraw()}
+  else if(A==='pdel'){S.dvPlan.splice(+k,1);S.dvPlanDraw()}
+  else if(A==='psave'){const p=S.dvPlan.filter(x=>String(x.n).trim()).map(x=>({n:String(x.n).trim(),m:dNum(x.m)}));if(await w(()=>db.doc('config/main').set({...S.cfg,planilla:p}))){sheet('');toast('Empleados guardados')}}
+  else if(A==='imp'){if(Object.keys(S.dias||{}).length)return;b.disabled=true;b.textContent='Pasando…';
+    try{const r=await fetch('libreta-2026.json',{cache:'no-store'});if(!r.ok)throw 0;const L=await r.json();let n=0;
+      for(const[f,d]of Object.entries(L)){if(S.dias[f])continue;const x={...d,origen:'libreta'};delete x.version;x.deposito=dDep(x);putLocal('dias',fid(f),x);n++}
+      appLog('ventas_deposito_libreta',n+' días de la libreta');toast(n+' días pasados de la libreta');S.dmes='2026-12';render()}
+    catch(err){b.disabled=false;b.textContent='Pasar los 90 días';toast('No se pudo leer la libreta. Revise la conexión.')}}
+});
+
 start();
 }
 </script>
