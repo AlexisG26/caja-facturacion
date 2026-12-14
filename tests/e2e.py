@@ -108,7 +108,7 @@ async def main():
     await pa.click('.tabbar [data-k=mas]'); await pa.click('main [data-k=respaldo]')
     async with pa.expect_download() as dl: await pa.click('[data-act=bkdown]')
     d=await dl.value; path=await d.path(); bk=json.load(open(path))
-    ok('respaldo .json con todas las colecciones', set(bk['cols'].keys())=={'config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes'} and len(bk['cols']['productos'])>=5)
+    ok('respaldo .json con todas las colecciones', set(bk['cols'].keys())=={'config','productos','vendedores','ventas','anulaciones','cierres','movs','clientes','dias'} and len(bk['cols']['productos'])>=5)
     bk['cols']['clientes']['c-restaurado']={'n':'Cliente restaurado','rtn':'08019999000001'}
     open('/tmp/bk.json','w').write(json.dumps(bk))
     await pa.set_input_files('#bkfile','/tmp/bk.json'); await pa.click('[data-act=bkapply]'); await pa.click('[data-act=bkapply]'); await pa.wait_for_timeout(1500)
